@@ -140,6 +140,20 @@ async function makeMergedPdf(files){
 }
 function pageCleanup_(pdf){try{pdf.cleanup();pdf.destroy();}catch(e){}}
 
+function base64ToBytes(value,name,mimeType){
+  if(typeof value!=='string'||!value.trim())throw new Error('El PDF '+(name||'')+' llegó vacío desde Google Drive.');
+  let base64=value.trim();
+  const comma=base64.indexOf(',');
+  if(base64.startsWith('data:')&&comma!==-1)base64=base64.slice(comma+1);
+  base64=base64.replace(/\\s/g,'').replace(/-/g,'+').replace(/_/g,'/');
+  while(base64.length%4)base64+='=';
+  let binary;
+  try{binary=atob(base64);}catch(error){throw new Error('No se pudo decodificar el PDF '+(name||'')+' recibido desde Google Drive.');}
+  const bytes=new Uint8Array(binary.length);
+  for(let i=0;i<binary.length;i++)bytes[i]=binary.charCodeAt(i);
+  if(bytes.length<5||bytes[0]!==37||bytes[1]!==80||bytes[2]!==68||bytes[3]!==70)throw new Error('El archivo '+(name||'')+' no contiene un PDF válido.');
+  return bytes;
+}
 function downloadBlob(name,blob){
   const url=URL.createObjectURL(blob);
   const link=document.createElement('a');
