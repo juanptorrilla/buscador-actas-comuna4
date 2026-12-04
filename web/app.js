@@ -94,7 +94,7 @@ function parsePdfText(full,filename){
   return {acta:reportNo||fileNo,file_number:fileNo,report_number:reportNo,calle:street,altura_domicilio:number,referencia:reference,especie:species,altura_arbol:height,dap:dap,aviso:notice,filename:filename,warnings:warnings};
 }
 async function extractPdf(bytes,filename){
-  const pdf=await pdfjsLib.getDocument({data:bytes}).promise,pages=[];
+  const pdf=await pdfjsLib.getDocument({data:bytes.slice()}).promise,pages=[];
   for(let p=1;p<=pdf.numPages;p++){const page=await pdf.getPage(p),tc=await page.getTextContent();let line='',out='',lastY=null;for(const it of tc.items){const y=it.transform&&it.transform[5]!==undefined?it.transform[5]:0;if(lastY!==null&&Math.abs(y-lastY)>3){out+=line+'\n';line='';}line+=it.str+' ';lastY=y;}out+=line;pages.push(out);}
   return parsePdfText({pages:pages},filename);
 }
