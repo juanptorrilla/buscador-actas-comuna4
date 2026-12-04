@@ -21,6 +21,10 @@ def norm(s):
 def clean(s): return re.sub(r'\s+',' ',str(s or '')).strip(' \t\r\n:;')
 def template_path():
  p=BASE/'plantilla.xlsx'
+ embedded=Path(getattr(sys,'_MEIPASS',Path(__file__).resolve().parent))/'plantilla.xlsx.b64'
+ if not p.exists() and embedded.exists():
+  import base64
+  p.write_bytes(base64.b64decode(embedded.read_text(encoding='ascii')))
  if not p.exists():
   w=Workbook();s=w.active;s.title='Hoja1'
   for c,v in enumerate(['ACTA','CALLE','ALTURA','REFERENCIA','ESPECIE','ALTURA','DAP'],1):
