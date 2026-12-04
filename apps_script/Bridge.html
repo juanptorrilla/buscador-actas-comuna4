@@ -9,7 +9,7 @@
   var allowedOrigin = 'https://juanptorrilla.github.io';
 
   function reply(id, ok, value) {
-    window.parent.postMessage({
+    window.top.postMessage({
       type: 'ACTAS_BRIDGE_RESULT',
       id: id,
       ok: ok,
@@ -32,7 +32,7 @@
       .dispatch(message.action, message.payload || {});
   });
 
-  window.parent.postMessage({ type: 'ACTAS_BRIDGE_READY' }, allowedOrigin);
+  window.top.postMessage({ type: 'ACTAS_BRIDGE_READY' }, allowedOrigin);
 })();
 </script>
 </body>
