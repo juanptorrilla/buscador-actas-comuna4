@@ -110,7 +110,12 @@ async function makeExcel(records){
 }
 async function makeMergedPdf(files){
   const merged=await PDFLib.PDFDocument.create();
-  for(const item of files){const src=await PDFLib.PDFDocument.load(item.bytes),pages=await merged.copyPages(src,src.getPageIndices());pages.forEach(p=>merged.addPage(p));}
+  for(const item of files){
+    let src;
+    try{src=await PDFLib.PDFDocument.load(item.bytes,{ignoreEncryption:true});}
+    catch(e){throw new Error('No se pudo incorporar al PDF consolidado el archivo "'+item.name+'". El PDF fue descargado, pero la biblioteca no pudo interpretar su estructura. Detalle: '+(e&&e.message?e.message:String(e)));}
+    const pages=await merged.copyPages(src,src.getPageIndices());pages.forEach(p=>merged.addPage(p));
+  }
   return new Blob([await merged.save()],{type:'application/pdf'});
 }
 function blobToBase64(blob){return new Promise((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve(String(reader.result).split(',')[1]);reader.onerror=()=>reject(new Error('No se pudo preparar el archivo para guardarlo en Drive.'));reader.readAsDataURL(blob);});}
