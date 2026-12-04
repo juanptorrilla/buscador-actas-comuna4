@@ -114,7 +114,7 @@ async function makeMergedPdf(files){
   return new Blob([await merged.save()],{type:'application/pdf'});
 }
 function blobToBase64(blob){return new Promise((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve(String(reader.result).split(',')[1]);reader.onerror=()=>reject(new Error('No se pudo preparar el archivo para guardarlo en Drive.'));reader.readAsDataURL(blob);});}
-function base64ToBytes(base64){const bin=atob(base64),bytes=new Uint8Array(bin.length);for(let i=0;i<bin.length;i++)bytes[i]=bin.charCodeAt(i);return bytes;}
+function base64ToBytes(base64,filename,mimeType){if(typeof base64!=='string'||!base64.length)throw new Error('Google Drive no devolvió el contenido del archivo '+(filename||'PDF')+'.');let bin;try{bin=atob(base64.replace(/\\s/g,''));}catch(e){throw new Error('El contenido recibido para '+(filename||'el PDF')+' no tiene una codificación válida.');}const bytes=new Uint8Array(bin.length);for(let i=0;i<bin.length;i++)bytes[i]=bin.charCodeAt(i);const header=Array.from(bytes.slice(0,8)).map(b=>b.toString(16).padStart(2,'0')).join(' ');if(bytes.length<5||String.fromCharCode(...bytes.slice(0,5))!=='%PDF-')throw new Error('El archivo "'+(filename||'sin nombre')+'" llegó sin encabezado PDF. Tipo informado: '+(mimeType||'no informado')+'. Tamaño recibido: '+bytes.length+' bytes. Encabezado hexadecimal: '+(header||'vacío')+'.');return bytes;}
 async function saveOutput(name,blob,mimeType){
   const base64=await blobToBase64(blob);
   return bridgeCall('saveOutput',{name:name,mimeType:mimeType,base64:base64});
@@ -133,7 +133,7 @@ async function run(){
     const records=[],originals=[];
     for(let i=0;i<found.length;i++){
       say('runStatus','Leyendo PDF '+(i+1)+'/'+found.length+': '+found[i].name);
-      const file=await bridgeCall('getPdf',{id:found[i].id}),bytes=base64ToBytes(file.base64);
+      const file=await bridgeCall('getPdf',{id:found[i].id});if(!file||typeof file!=='object')throw new Error('Google Drive devolvió una respuesta vacía al descargar '+found[i].name+'.');const bytes=base64ToBytes(file.base64,file.name||found[i].name,file.mimeType);
       const rec=await extractPdf(bytes,file.name);
       if(matchesTerm(rec,file.name,terms)){rec.drive_id=file.id;records.push(rec);originals.push({bytes:bytes,name:file.name,record:rec});}
     }
