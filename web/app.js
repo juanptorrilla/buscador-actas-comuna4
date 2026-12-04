@@ -1,7 +1,7 @@
 'use strict';
 const SHEET_ID='1QfUU7ybYMtGfczeKFf40-Aw_Lx-g-8Y3';
 const BRIDGE_URL='https://script.google.com/macros/s/AKfycbzWlQ88kQXKhz8xPu3RfW2Igy77rb3wSB5uh3F5z1DGlXfFttfaRpEQtEX9tCx-vwPr/exec';
-let busy=false, bridgeReady=false, connected=false, pending=new Map(), bridgeFrame=null;
+let busy=false, bridgeReady=false, connected=false, pending=new Map(), bridgeFrame=null, bridgeWindow=null;
 const $=id=>document.getElementById(id);
 const say=(id,msg)=>$(id).textContent=msg;
 const norm=s=>String(s||'').normalize('NFKD').replace(/[\u0300-\u036f]/g,'').replace(/\s+/g,' ').trim().toLowerCase();
@@ -18,17 +18,24 @@ function setupBridge(){
 }
 function bridgeCall(action,payload){
   return new Promise((resolve,reject)=>{
-    if(!bridgeReady||!bridgeFrame||!bridgeFrame.contentWindow){reject(new Error('El servidor de Google todavía está iniciando. Esperá unos segundos y volvé a intentar.'));return;}
+    if(!bridgeReady||!bridgeWindow){reject(new Error('El servidor de Google todavía está iniciando. Esperá unos segundos y volvé a intentar.'));return;}
     const id=(window.crypto&&crypto.randomUUID)?crypto.randomUUID():(Date.now().toString(36)+Math.random().toString(36).slice(2));
     const timer=setTimeout(()=>{pending.delete(id);reject(new Error('El servidor no respondió a tiempo. Revisá la conexión e intentá nuevamente.'));},120000);
     pending.set(id,{resolve,reject,timer});
-    bridgeFrame.contentWindow.postMessage({type:'ACTAS_BRIDGE_CALL',id:id,action:action,payload:Object.assign({},payload,{key:localStorage.getItem('actas_access_key')||''})},'*');
+    bridgeWindow.postMessage({type:'ACTAS_BRIDGE_CALL',id:id,action:action,payload:Object.assign({},payload,{key:localStorage.getItem('actas_access_key')||''})},'*');
   });
 }
 window.addEventListener('message',event=>{
-  if(!bridgeFrame||event.source!==bridgeFrame.contentWindow)return;
   const data=event.data||{};
-  if(data.type==='ACTAS_BRIDGE_READY'){bridgeReady=true;say('authStatus','Servidor disponible. Ingresá tu clave y presioná “Conectar con Google Drive”.');return;}
+  if(data.type==='ACTAS_BRIDGE_READY'){
+    const host=String(event.origin||'');
+    if(host!=='https://script.google.com'&&host.indexOf('googleusercontent.com')===-1)return;
+    bridgeWindow=event.source;
+    bridgeReady=true;
+    say('authStatus','Servidor disponible. Ingresá tu clave y presioná “Conectar con Google Drive”.');
+    return;
+  }
+  if(!bridgeReady||event.source!==bridgeWindow)return;
   if(data.type!=='ACTAS_BRIDGE_RESULT'||!data.id)return;
   const item=pending.get(data.id);if(!item)return;
   clearTimeout(item.timer);pending.delete(data.id);
