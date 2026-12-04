@@ -1,44 +1,158 @@
 'use strict';
 const SHEET_ID='1QfUU7ybYMtGfczeKFf40-Aw_Lx-g-8Y3';
-const DRIVE='https://www.googleapis.com/drive/v3';
-let accessToken=null, tokenClient=null, busy=false;
+const BRIDGE_URL='https://script.google.com/macros/s/AKfycbzWlQ88kQXKhz8xPu3RfW2Igy77rb3wSB5uh3F5z1DGlXfFttfaRpEQtEX9tCx-vwPr/exec';
+let busy=false, bridgeReady=false, connected=false, pending=new Map(), bridgeFrame=null;
 const $=id=>document.getElementById(id);
 const say=(id,msg)=>$(id).textContent=msg;
 const norm=s=>String(s||'').normalize('NFKD').replace(/[\u0300-\u036f]/g,'').replace(/\s+/g,' ').trim().toLowerCase();
 const clean=s=>String(s||'').replace(/\s+/g,' ').trim().replace(/^[\s:;]+|[\s:;]+$/g,'');
-function escapeQ(s){return String(s).replace(/\\/g,'\\\\').replace(/'/g,"\\'")}
-function setBusy(v){busy=v;$('search').disabled=v||!accessToken;$('connect').disabled=v||!$('clientId').value.trim();}
-$('clientId').value=localStorage.getItem('actas_oauth_client_id')||'';
+function setBusy(v){busy=v;$('search').disabled=v||!connected;$('connect').disabled=v;}
+function setupBridge(){
+  bridgeFrame=document.createElement('iframe');
+  bridgeFrame.id='actasBridge';
+  bridgeFrame.title='Conexión segura con Google Drive';
+  bridgeFrame.setAttribute('aria-hidden','true');
+  bridgeFrame.style.cssText='position:absolute;width:1px;height:1px;left:-10000px;border:0;';
+  bridgeFrame.src=BRIDGE_URL;
+  document.body.appendChild(bridgeFrame);
+}
+function bridgeCall(action,payload){
+  return new Promise((resolve,reject)=>{
+    if(!bridgeReady||!bridgeFrame||!bridgeFrame.contentWindow){reject(new Error('El servidor de Google todavía está iniciando. Esperá unos segundos y volvé a intentar.'));return;}
+    const id=(window.crypto&&crypto.randomUUID)?crypto.randomUUID():(Date.now().toString(36)+Math.random().toString(36).slice(2));
+    const timer=setTimeout(()=>{pending.delete(id);reject(new Error('El servidor no respondió a tiempo. Revisá la conexión e intentá nuevamente.'));},120000);
+    pending.set(id,{resolve,reject,timer});
+    bridgeFrame.contentWindow.postMessage({type:'ACTAS_BRIDGE_CALL',id:id,action:action,payload:Object.assign({},payload,{key:localStorage.getItem('actas_access_key')||''})},'*');
+  });
+}
+window.addEventListener('message',event=>{
+  if(!bridgeFrame||event.source!==bridgeFrame.contentWindow)return;
+  const data=event.data||{};
+  if(data.type==='ACTAS_BRIDGE_READY'){bridgeReady=true;say('authStatus','Servidor disponible. Ingresá tu clave y presioná “Conectar con Google Drive”.');return;}
+  if(data.type!=='ACTAS_BRIDGE_RESULT'||!data.id)return;
+  const item=pending.get(data.id);if(!item)return;
+  clearTimeout(item.timer);pending.delete(data.id);
+  if(data.ok)item.resolve(data.value);else item.reject(new Error(data.value&&data.value.message?data.value.message:'Error del servidor de Google Apps Script.'));
+});
+$('accessKey').value=localStorage.getItem('actas_access_key')||'';
 if(localStorage.getItem('actas_template_b64'))$('templateFile').insertAdjacentHTML('afterend','<p class="small" id="templateSaved">Plantilla Excel cargada y guardada en este navegador.</p>');
-$('templateFile').addEventListener('change',async e=>{const f=e.target.files?.[0];if(!f)return;try{const buf=await f.arrayBuffer();let bin='';const bytes=new Uint8Array(buf);for(let i=0;i<bytes.length;i+=0x8000)bin+=String.fromCharCode(...bytes.subarray(i,i+0x8000));localStorage.setItem('actas_template_b64',btoa(bin));let el=$('templateSaved');if(!el){el=document.createElement('p');el.id='templateSaved';el.className='small';e.target.after(el)}el.textContent='Plantilla Excel cargada y guardada en este navegador.';}catch(err){say('authStatus','No se pudo guardar la plantilla: '+err.message)}});
-$('saveClient').onclick=()=>{const id=$('clientId').value.trim();if(!id.endsWith('.apps.googleusercontent.com')){say('authStatus','El ID no parece un cliente OAuth web válido. Revisá el dato en Google Cloud.');return}localStorage.setItem('actas_oauth_client_id',id);say('authStatus','ID de cliente guardado en este navegador.');$('connect').disabled=false;};
-$('clientId').addEventListener('input',()=>{$('connect').disabled=!$('clientId').value.trim()||busy});
-$('connect').onclick=()=>connectGoogle();
-$('clear').onclick=()=>{$('terms').value='';say('runStatus','Búsqueda limpiada.')};
-function connectGoogle(){const id=localStorage.getItem('actas_oauth_client_id');if(!id){say('authStatus','Primero guardá el ID de cliente OAuth.');return}if(!window.google?.accounts?.oauth2){say('authStatus','No se pudo cargar el servicio de autorización de Google. Revisá la conexión a Internet y recargá.');return}tokenClient=google.accounts.oauth2.initTokenClient({client_id:id,scope:'https://www.googleapis.com/auth/drive',callback:resp=>{if(resp.error){say('authStatus','Google no autorizó el acceso: '+resp.error);return}accessToken=resp.access_token;say('authStatus','Conectado con Google Drive. Ya podés realizar la búsqueda.');$('search').disabled=false;}});tokenClient.requestAccessToken({prompt:'consent'});}
-async function api(url,opts={}){const headers=new Headers(opts.headers||{});headers.set('Authorization','Bearer '+accessToken);const res=await fetch(url,{...opts,headers});if(!res.ok){let t='';try{t=await res.text()}catch{}throw new Error(`Google Drive respondió ${res.status}: ${t.slice(0,450)}`)}return res;}
-function parsePdfText(full,filename){const pages=full.pages||[];const whole=pages.join('\n');const warnings=[];let fm=filename.match(/(?:ACTA\s*)?(\d{4,})/i);const fileNo=fm?fm[1]:'';let rm=whole.match(/INFORME\s*N[°º.]?\s*[:\-]?\s*(\d{4,})/i);if(!rm)rm=whole.match(/INFORME\s*N[°º.]?\s*\n\s*(\d{4,})/i);const reportNo=rm?rm[1]:'';
-if(fileNo&&reportNo&&fileNo!==reportNo)warnings.push(`Número distinto: nombre del archivo ${fileNo}; informe dentro del PDF ${reportNo}.`);else if(fileNo&&!reportNo)warnings.push(`No se pudo leer el número de informe dentro del PDF; el archivo indica ${fileNo}.`);else if(reportNo&&!fileNo)warnings.push('No se pudo identificar un número de acta en el nombre del archivo.');
-const first=pages[0]||'';let street='',number='';let m=first.match(/Calle\s*:\s*(.*?)\s+N[°º]?\s*(.*?)\s*(?:Arbol Seco|Árbol Seco|Arbol Semi|Árbol Semi|$)/is);if(m){street=clean(m[1]);number=clean(m[2])}if(!street){const second=pages[1]||whole;m=second.match(/CALLE\s*:\s*(.*?)\s+(\d{1,5}[^\n]*)/i);if(m){street=clean(m[1]);number=clean(m[2])}}
-number=number.split(/\s+(?:Arbol|Árbol)\s+(?:Seco|Semi)/i)[0];number=clean(number).replace(/\s+[xX]$/,'').replace(/\s*\(?exacto\)?$/i,'').trim();let reference='';m=number.match(/\s+((?:\d+[+-]|[+-]\d+|FTE|EJ\.?|FDO\.?|PB|UF|LOCAL|ESQ\.?)(?:\s+(?:FTE|EJ\.?|FDO\.?|PB|UF|LOCAL|ESQ\.?))*)$/i);if(m){reference=clean(m[1]).toUpperCase();number=clean(number.slice(0,m.index))}
-let species='';m=first.match(/Especie\s+bot[aá]nica\s*:\s*(.*?)(?:\n|$)/i);if(m)species=clean(m[1]);let height='',dap='';m=first.match(/Altura\s+aprox\.\s*\(m\)\s*:\s*([\d.,]+).*?DAP\s*\(cm\)\s*:\s*([\d.,]+)/is);if(m){height=clean(m[1]);dap=clean(m[2])}let notice='';m=first.match(/Aviso\s*:\s*([^\n]*)/i);if(m)notice=clean(m[1]);
-for(const [label,value] of [['calle',street],['altura/domicilio',number],['especie',species],['altura del árbol',height],['DAP',dap]])if(!value)warnings.push(`No se pudo extraer el campo ${label}.`);
-return {acta:reportNo||fileNo,file_number:fileNo,report_number:reportNo,calle:street,altura_domicilio:number,referencia:reference,especie:species,altura_arbol:height,dap,aviso:notice,filename,warnings};}
-async function extractPdf(bytes,filename){const pdf=await pdfjsLib.getDocument({data:bytes}).promise;const pages=[];for(let p=1;p<=pdf.numPages;p++){const page=await pdf.getPage(p);const tc=await page.getTextContent();let line='',out='',lastY=null;for(const it of tc.items){const y=it.transform?.[5]??0;if(lastY!==null&&Math.abs(y-lastY)>3){out+=line+'\n';line=''}line+=it.str+' ';lastY=y}out+=line;pages.push(out)}return parsePdfText({pages},filename)}
-async function listDrivePdfs(terms){const clauses=[];for(const term of terms){const q=escapeQ(term);clauses.push(`name contains '${q}'`,`fullText contains '${q}'`)}const query=`mimeType='application/pdf' and trashed=false and (${clauses.join(' or ')})`;let pageToken=null,all=[];do{const params=new URLSearchParams({q:query,pageSize:'1000',fields:'nextPageToken,files(id,name,mimeType,parents,webViewLink)',supportsAllDrives:'true',includeItemsFromAllDrives:'true'});if(pageToken)params.set('pageToken',pageToken);const data=await (await api(`${DRIVE}/files?${params}`)).json();all.push(...(data.files||[]));pageToken=data.nextPageToken||null;}while(pageToken);return [...new Map(all.map(f=>[f.id,f])).values()];}
-async function getFileBytes(id){const r=await api(`${DRIVE}/files/${encodeURIComponent(id)}?alt=media`);return new Uint8Array(await r.arrayBuffer())}
-function matchesTerm(rec,filename,terms){const hay=norm([filename,rec.acta,rec.calle,rec.altura_domicilio,rec.referencia].join(' '));return terms.some(t=>hay.includes(norm(t)))}
-function sortKey(a,b){const x=parseInt(a.acta,10),y=parseInt(b.acta,10);if(Number.isFinite(x)&&Number.isFinite(y))return x-y;if(Number.isFinite(x))return -1;if(Number.isFinite(y))return 1;return norm(a.acta).localeCompare(norm(b.acta),'es')}
-async function makeExcel(records){const b64=localStorage.getItem('actas_template_b64');if(!b64)throw new Error('Primero seleccioná la plantilla Excel original (RS cuadro en blanco.xlsx) en la sección de conexión.');const raw=Uint8Array.from(atob(b64),c=>c.charCodeAt(0));const wb=new ExcelJS.Workbook();await wb.xlsx.load(raw.buffer);const ws=wb.worksheets[0];for(let r=3;r<=Math.max(ws.rowCount,3);r++){for(let c=1;c<=7;c++)ws.getCell(r,c).value=null;}records.forEach((item,i)=>{const row=ws.getRow(i+3);[item.acta,item.calle,item.altura_domicilio,item.referencia,item.especie,item.altura_arbol,item.dap].forEach((v,j)=>row.getCell(j+1).value=v||'');row.commit()});return new Blob([await wb.xlsx.writeBuffer()],{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'});}
-async function makeMergedPdf(files){const merged=await PDFLib.PDFDocument.create();for(const item of files){const src=await PDFLib.PDFDocument.load(item.bytes);const pages=await merged.copyPages(src,src.getPageIndices());pages.forEach(p=>merged.addPage(p));}return new Blob([await merged.save()],{type:'application/pdf'});}
-async function uploadToDrive(name,blob,folderId,mime){const metadata={name,parents:[folderId],mimeType:mime};const boundary='-------actasComuna4Boundary'+Date.now();const meta=new Blob([JSON.stringify(metadata)],{type:'application/json; charset=UTF-8'});const body=new Blob([`\r\n--${boundary}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n`,meta,`\r\n--${boundary}\r\nContent-Type: ${mime}\r\n\r\n`,blob,`\r\n--${boundary}--`]);const res=await api(`${DRIVE}/files?uploadType=multipart&fields=id,name,webViewLink`,{method:'POST',headers:{'Content-Type':`multipart/related; boundary=${boundary}`},body});return res.json();}
-async function run(){if(busy)return;if(!accessToken){say('runStatus','Primero conectate con Google Drive.');return}const terms=$('terms').value.split(/\r?\n/).map(clean).filter(Boolean);if(!terms.length){say('runStatus','Ingresá al menos un número de acta o domicilio.');return}setBusy(true);try{say('runStatus','Buscando PDF en Google Drive…');const found=await listDrivePdfs(terms);if(!found.length){say('runStatus','No se encontraron PDF coincidentes en Google Drive.');return}say('runStatus',`${found.length} PDF coincidentes por nombre o contenido. Descargando y leyendo…`);const records=[],originals=[];for(let i=0;i<found.length;i++){say('runStatus',`Leyendo PDF ${i+1}/${found.length}: ${found[i].name}`);const bytes=await getFileBytes(found[i].id);const rec=await extractPdf(bytes,found[i].name);if(matchesTerm(rec,found[i].name,terms)){rec.drive_id=found[i].id;records.push(rec);originals.push({bytes,name:found[i].name,record:rec});}}
-if(!records.length){say('runStatus','Drive encontró archivos, pero ninguno confirmó los criterios al revisar el texto extraído. No se generaron resultados.');return}records.sort(sortKey);originals.sort((a,b)=>sortKey(a.record,b.record));const groups=new Map();for(const x of records){const k=norm(x.calle)+'|'+norm(x.altura_domicilio);if(x.calle&&x.altura_domicilio)groups.set(k,[...(groups.get(k)||[]),x]);}for(const g of groups.values())if(g.length>1)g.forEach(x=>x.warnings.push('Hay más de un PDF para el mismo domicilio dentro de esta búsqueda; verificar si corresponde.'));
-const stamp=new Date().toISOString().replace(/[-:T]/g,'').slice(0,14);const xblob=await makeExcel(records);const pblob=await makeMergedPdf(originals);let warn='ADVERTENCIAS PARA REVISION MANUAL\n\n';for(const x of records)if(x.warnings.length)warn+=`${x.filename} | ACTA ${x.acta||'SIN IDENTIFICAR'}\n${x.warnings.map(w=>'  - '+w).join('\n')}\n\n`;if(warn==='ADVERTENCIAS PARA REVISION MANUAL\n\n')warn+='No se detectaron inconsistencias en los campos controlados.\n';const wblob=new Blob([warn],{type:'text/plain;charset=utf-8'});
-const xname=`Actas_Comuna4_${stamp}.xlsx`,pname=`Actas_Consolidadas_Comuna4_${stamp}.pdf`,wname=`Advertencias_Comuna4_${stamp}.txt`;
-say('runStatus',`Se procesaron ${records.length} actas. Buscando la carpeta de la planilla y guardando resultados…`);const meta=await (await api(`${DRIVE}/files/${SHEET_ID}?fields=id,name,mimeType,parents`)).json();if(!meta.parents?.length)throw new Error('No se pudo identificar la carpeta de Drive de la planilla. No se subieron resultados.');const folder=meta.parents[0];await uploadToDrive(xname,xblob,folder,'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');await uploadToDrive(pname,pblob,folder,'application/pdf');await uploadToDrive(wname,wblob,folder,'text/plain');say('runStatus',`Finalizado. ${records.length} actas procesadas.\nExcel: ${xname}\nPDF consolidado: ${pname}\nAdvertencias: ${wname}\nLos tres archivos quedaron guardados en la carpeta de Drive de la planilla. Los originales no fueron modificados.`);
-}catch(e){console.error(e);say('runStatus','No se pudo completar el proceso.\n'+(e?.message||e)+'\nSi el error menciona autorización, revisá la configuración OAuth y los permisos de Google Drive.');}finally{setBusy(false)}}
+$('templateFile').addEventListener('change',async e=>{
+  const f=e.target.files&&e.target.files[0];if(!f)return;
+  try{const buf=await f.arrayBuffer();let bin='';const bytes=new Uint8Array(buf);for(let i=0;i<bytes.length;i+=0x8000)bin+=String.fromCharCode(...bytes.subarray(i,i+0x8000));localStorage.setItem('actas_template_b64',btoa(bin));let el=$('templateSaved');if(!el){el=document.createElement('p');el.id='templateSaved';el.className='small';e.target.after(el)}el.textContent='Plantilla Excel cargada y guardada en este navegador.';}
+  catch(err){say('authStatus','No se pudo guardar la plantilla: '+err.message);}
+});
+$('saveKey').onclick=()=>{
+  const key=$('accessKey').value.trim();
+  if(key.length<20){say('authStatus','La clave debe tener al menos 20 caracteres.');return;}
+  localStorage.setItem('actas_access_key',key);
+  say('authStatus','Clave guardada en este navegador. Ahora presioná “Conectar con Google Drive”.');
+};
+$('connect').onclick=async()=>{
+  const key=$('accessKey').value.trim();
+  if(key.length<20){say('authStatus','Ingresá la clave de acceso que configuraste en Apps Script.');return;}
+  localStorage.setItem('actas_access_key',key);
+  if(!bridgeReady){say('authStatus','El servidor todavía está cargando. Esperá unos segundos y volvé a intentar.');return;}
+  $('connect').disabled=true;say('authStatus','Verificando conexión con Google Drive…');
+  try{
+    const status=await bridgeCall('status',{});
+    connected=!!status.connected;
+    say('authStatus','Conectado correctamente con Google Drive. Carpeta de destino: '+status.folderName+'.');
+    $('search').disabled=false;
+  }catch(err){connected=false;$('search').disabled=true;say('authStatus','No se pudo conectar: '+err.message);}
+  finally{$('connect').disabled=false;}
+};
+$('accessKey').addEventListener('keydown',e=>{if(e.key==='Enter')$('connect').click();});
+$('clear').onclick=()=>{$('terms').value='';say('runStatus','Búsqueda limpiada.');};
+function parsePdfText(full,filename){
+  const pages=full.pages||[],whole=pages.join('\n'),warnings=[];
+  let fm=filename.match(/(?:ACTA\s*)?(\d{4,})/i),fileNo=fm?fm[1]:'';
+  let rm=whole.match(/INFORME\s*N[°º.]?\s*[:\-]?\s*(\d{4,})/i);
+  if(!rm)rm=whole.match(/INFORME\s*N[°º.]?\s*\n\s*(\d{4,})/i);
+  const reportNo=rm?rm[1]:'';
+  if(fileNo&&reportNo&&fileNo!==reportNo)warnings.push('Número distinto: nombre del archivo '+fileNo+'; informe dentro del PDF '+reportNo+'.');
+  else if(fileNo&&!reportNo)warnings.push('No se pudo leer el número de informe dentro del PDF; el archivo indica '+fileNo+'.');
+  else if(reportNo&&!fileNo)warnings.push('No se pudo identificar un número de acta en el nombre del archivo.');
+  const first=pages[0]||'';let street='',number='';
+  let m=first.match(/Calle\s*:\s*(.*?)\s+N[°º]?\s*(.*?)\s*(?:Arbol Seco|Árbol Seco|Arbol Semi|Árbol Semi|$)/is);
+  if(m){street=clean(m[1]);number=clean(m[2]);}
+  if(!street){const second=pages[1]||whole;m=second.match(/CALLE\s*:\s*(.*?)\s+(\d{1,5}[^\n]*)/i);if(m){street=clean(m[1]);number=clean(m[2]);}}
+  number=number.split(/\s+(?:Arbol|Árbol)\s+(?:Seco|Semi)/i)[0];
+  number=clean(number).replace(/\s+[xX]$/,'').replace(/\s*\(?exacto\)?$/i,'').trim();
+  let reference='';m=number.match(/\s+((?:\d+[+-]|[+-]\d+|FTE|EJ\.?|FDO\.?|PB|UF|LOCAL|ESQ\.?)(?:\s+(?:FTE|EJ\.?|FDO\.?|PB|UF|LOCAL|ESQ\.?))*)$/i);
+  if(m){reference=clean(m[1]).toUpperCase();number=clean(number.slice(0,m.index));}
+  let species='';m=first.match(/Especie\s+bot[aá]nica\s*:\s*(.*?)(?:\n|$)/i);if(m)species=clean(m[1]);
+  let height='',dap='';m=first.match(/Altura\s+aprox\.\s*\(m\)\s*:\s*([\d.,]+).*?DAP\s*\(cm\)\s*:\s*([\d.,]+)/is);if(m){height=clean(m[1]);dap=clean(m[2]);}
+  let notice='';m=first.match(/Aviso\s*:\s*([^\n]*)/i);if(m)notice=clean(m[1]);
+  [['calle',street],['altura/domicilio',number],['especie',species],['altura del árbol',height],['DAP',dap]].forEach(pair=>{if(!pair[1])warnings.push('No se pudo extraer el campo '+pair[0]+'.');});
+  return {acta:reportNo||fileNo,file_number:fileNo,report_number:reportNo,calle:street,altura_domicilio:number,referencia:reference,especie:species,altura_arbol:height,dap:dap,aviso:notice,filename:filename,warnings:warnings};
+}
+async function extractPdf(bytes,filename){
+  const pdf=await pdfjsLib.getDocument({data:bytes}).promise,pages=[];
+  for(let p=1;p<=pdf.numPages;p++){const page=await pdf.getPage(p),tc=await page.getTextContent();let line='',out='',lastY=null;for(const it of tc.items){const y=it.transform&&it.transform[5]!==undefined?it.transform[5]:0;if(lastY!==null&&Math.abs(y-lastY)>3){out+=line+'\n';line='';}line+=it.str+' ';lastY=y;}out+=line;pages.push(out);}
+  return parsePdfText({pages:pages},filename);
+}
+function matchesTerm(rec,filename,terms){const hay=norm([filename,rec.acta,rec.calle,rec.altura_domicilio,rec.referencia].join(' '));return terms.some(t=>hay.includes(norm(t)));}
+function sortKey(a,b){const x=parseInt(a.acta,10),y=parseInt(b.acta,10);if(Number.isFinite(x)&&Number.isFinite(y))return x-y;if(Number.isFinite(x))return -1;if(Number.isFinite(y))return 1;return norm(a.acta).localeCompare(norm(b.acta),'es');}
+async function makeExcel(records){
+  const b64=localStorage.getItem('actas_template_b64');
+  if(!b64)throw new Error('Primero seleccioná la plantilla Excel original (RS cuadro en blanco.xlsx) en la sección de conexión.');
+  const raw=Uint8Array.from(atob(b64),c=>c.charCodeAt(0)),wb=new ExcelJS.Workbook();await wb.xlsx.load(raw.buffer);
+  const ws=wb.worksheets[0];for(let r=3;r<=Math.max(ws.rowCount,3);r++){for(let c=1;c<=7;c++)ws.getCell(r,c).value=null;}
+  records.forEach((item,i)=>{const row=ws.getRow(i+3);[item.acta,item.calle,item.altura_domicilio,item.referencia,item.especie,item.altura_arbol,item.dap].forEach((v,j)=>row.getCell(j+1).value=v||'');row.commit();});
+  return new Blob([await wb.xlsx.writeBuffer()],{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'});
+}
+async function makeMergedPdf(files){
+  const merged=await PDFLib.PDFDocument.create();
+  for(const item of files){const src=await PDFLib.PDFDocument.load(item.bytes),pages=await merged.copyPages(src,src.getPageIndices());pages.forEach(p=>merged.addPage(p));}
+  return new Blob([await merged.save()],{type:'application/pdf'});
+}
+function blobToBase64(blob){return new Promise((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve(String(reader.result).split(',')[1]);reader.onerror=()=>reject(new Error('No se pudo preparar el archivo para guardarlo en Drive.'));reader.readAsDataURL(blob);});}
+function base64ToBytes(base64){const bin=atob(base64),bytes=new Uint8Array(bin.length);for(let i=0;i<bin.length;i++)bytes[i]=bin.charCodeAt(i);return bytes;}
+async function saveOutput(name,blob,mimeType){
+  const base64=await blobToBase64(blob);
+  return bridgeCall('saveOutput',{name:name,mimeType:mimeType,base64:base64});
+}
+async function run(){
+  if(busy)return;
+  if(!connected){say('runStatus','Primero conectate con Google Drive.');return;}
+  const terms=$('terms').value.split(/\r?\n/).map(clean).filter(Boolean);
+  if(!terms.length){say('runStatus','Ingresá al menos un número de acta o domicilio.');return;}
+  setBusy(true);
+  try{
+    say('runStatus','Buscando PDF en Google Drive…');
+    const found=await bridgeCall('listPdfs',{terms:terms});
+    if(!found.length){say('runStatus','No se encontraron PDF coincidentes en Google Drive.');return;}
+    say('runStatus',found.length+' PDF coincidentes. Descargando y leyendo…');
+    const records=[],originals=[];
+    for(let i=0;i<found.length;i++){
+      say('runStatus','Leyendo PDF '+(i+1)+'/'+found.length+': '+found[i].name);
+      const file=await bridgeCall('getPdf',{id:found[i].id}),bytes=base64ToBytes(file.base64);
+      const rec=await extractPdf(bytes,file.name);
+      if(matchesTerm(rec,file.name,terms)){rec.drive_id=file.id;records.push(rec);originals.push({bytes:bytes,name:file.name,record:rec});}
+    }
+    if(!records.length){say('runStatus','Drive encontró archivos, pero ninguno confirmó los criterios al revisar el texto extraído. No se generaron resultados.');return;}
+    records.sort(sortKey);originals.sort((a,b)=>sortKey(a.record,b.record));
+    const groups=new Map();
+    for(const x of records){const k=norm(x.calle)+'|'+norm(x.altura_domicilio);if(x.calle&&x.altura_domicilio)groups.set(k,[...(groups.get(k)||[]),x]);}
+    for(const g of groups.values())if(g.length>1)g.forEach(x=>x.warnings.push('Hay más de un PDF para el mismo domicilio dentro de esta búsqueda; verificar si corresponde.'));
+    const stamp=new Date().toISOString().replace(/[-:T]/g,'').slice(0,14);
+    const xblob=await makeExcel(records),pblob=await makeMergedPdf(originals);
+    let warn='ADVERTENCIAS PARA REVISION MANUAL\n\n';
+    for(const x of records)if(x.warnings.length)warn+=x.filename+' | ACTA '+(x.acta||'SIN IDENTIFICAR')+'\n'+x.warnings.map(w=>'  - '+w).join('\n')+'\n\n';
+    if(warn==='ADVERTENCIAS PARA REVISION MANUAL\n\n')warn+='No se detectaron inconsistencias en los campos controlados.\n';
+    const wblob=new Blob([warn],{type:'text/plain;charset=utf-8'});
+    const xname='Actas_Comuna4_'+stamp+'.xlsx',pname='Actas_Consolidadas_Comuna4_'+stamp+'.pdf',wname='Advertencias_Comuna4_'+stamp+'.txt';
+    say('runStatus','Se procesaron '+records.length+' actas. Guardando Excel en Drive…');
+    await saveOutput(xname,xblob,'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+    say('runStatus','Excel guardado. Guardando PDF consolidado…');
+    await saveOutput(pname,pblob,'application/pdf');
+    say('runStatus','PDF consolidado guardado. Guardando advertencias…');
+    await saveOutput(wname,wblob,'text/plain');
+    say('runStatus','Finalizado. '+records.length+' actas procesadas.\nExcel: '+xname+'\nPDF consolidado: '+pname+'\nAdvertencias: '+wname+'\nLos tres archivos quedaron guardados en la carpeta de Drive de la planilla. Los originales no fueron modificados.');
+  }catch(e){console.error(e);say('runStatus','No se pudo completar el proceso.\n'+(e&&e.message?e.message:e));}
+  finally{setBusy(false);}
+}
 $('search').onclick=run;
+setupBridge();
 if('serviceWorker' in navigator)window.addEventListener('load',()=>navigator.serviceWorker.register('./sw.js').catch(console.warn));
-window.addEventListener('beforeinstallprompt',e=>{e.preventDefault();$('installBox').classList.remove('hidden');window.deferredInstall=e;});
-if(location.protocol!=='https:'&&location.hostname!=='localhost')say('authStatus','La aplicación debe abrirse desde un sitio HTTPS para conectar Google Drive.');
+if(location.protocol!=='https:'&&location.hostname!=='localhost')say('authStatus','La aplicación debe abrirse desde un sitio HTTPS para conectarse con Google Drive.');
