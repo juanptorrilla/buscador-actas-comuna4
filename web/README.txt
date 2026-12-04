@@ -1,0 +1,1 @@
+Aplicación web instalable Buscador de Actas Comuna 4. Para usarla: abrir index.html desde GitHub Pages, cargar la plantilla RS (cuadro en blanco).xlsx y configurar el ID de cliente OAuth web de Google. La conexión y publicación requieren configuración de Google Cloud y GitHub Pages.
