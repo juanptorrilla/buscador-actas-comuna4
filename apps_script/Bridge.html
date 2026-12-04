@@ -1,0 +1,39 @@
+<!doctype html>
+<html>
+<head><base target="_top"><meta charset="utf-8"></head>
+<body>
+<script>
+(function () {
+  'use strict';
+  // Solo se aceptan mensajes de la aplicación publicada en GitHub Pages.
+  var allowedOrigin = 'https://juanptorrilla.github.io';
+
+  function reply(id, ok, value) {
+    window.parent.postMessage({
+      type: 'ACTAS_BRIDGE_RESULT',
+      id: id,
+      ok: ok,
+      value: value
+    }, allowedOrigin);
+  }
+
+  window.addEventListener('message', function (event) {
+    if (event.origin !== allowedOrigin) return;
+    var message = event.data || {};
+    if (message.type !== 'ACTAS_BRIDGE_CALL' || !message.id || !message.action) return;
+
+    google.script.run
+      .withSuccessHandler(function (result) {
+        reply(message.id, true, result);
+      })
+      .withFailureHandler(function (error) {
+        reply(message.id, false, { message: error && error.message ? error.message : String(error) });
+      })
+      .dispatch(message.action, message.payload || {});
+  });
+
+  window.parent.postMessage({ type: 'ACTAS_BRIDGE_READY' }, allowedOrigin);
+})();
+</script>
+</body>
+</html>
