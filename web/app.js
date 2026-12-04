@@ -140,12 +140,18 @@ async function makeMergedPdf(files){
 }
 function pageCleanup_(pdf){try{pdf.cleanup();pdf.destroy();}catch(e){}}
 
-function blobToBase64(blob){return new Promise((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve(String(reader.result).split(',')[1]);reader.onerror=()=>reject(new Error('No se pudo preparar el archivo para guardarlo en Drive.'));reader.readAsDataURL(blob);});}
-function base64ToBytes(base64,filename,mimeType){if(typeof base64!=='string'||!base64.length)throw new Error('Google Drive no devolvió el contenido del archivo '+(filename||'PDF')+'.');let bin;try{bin=atob(base64.replace(/\\s/g,''));}catch(e){throw new Error('El contenido recibido para '+(filename||'el PDF')+' no tiene una codificación válida.');}const bytes=new Uint8Array(bin.length);for(let i=0;i<bin.length;i++)bytes[i]=bin.charCodeAt(i);const header=Array.from(bytes.slice(0,8)).map(b=>b.toString(16).padStart(2,'0')).join(' ');if(bytes.length<5||String.fromCharCode(...bytes.slice(0,5))!=='%PDF-')throw new Error('El archivo "'+(filename||'sin nombre')+'" llegó sin encabezado PDF. Tipo informado: '+(mimeType||'no informado')+'. Tamaño recibido: '+bytes.length+' bytes. Encabezado hexadecimal: '+(header||'vacío')+'.');return bytes;}
-async function saveOutput(name,blob,mimeType){
-  const base64=await blobToBase64(blob);
-  return bridgeCall('saveOutput',{name:name,mimeType:mimeType,base64:base64});
+function downloadBlob(name,blob){
+  const url=URL.createObjectURL(blob);
+  const link=document.createElement('a');
+  link.href=url;
+  link.download=name;
+  link.style.display='none';
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  setTimeout(()=>URL.revokeObjectURL(url),60000);
 }
+function wait(ms){return new Promise(resolve=>setTimeout(resolve,ms));}
 async function run(){
   if(busy)return;
   if(!connected){say('runStatus','Primero conectate con Google Drive.');return;}
@@ -176,13 +182,13 @@ async function run(){
     if(warn==='ADVERTENCIAS PARA REVISION MANUAL\n\n')warn+='No se detectaron inconsistencias en los campos controlados.\n';
     const wblob=new Blob([warn],{type:'text/plain;charset=utf-8'});
     const xname='Actas_Comuna4_'+stamp+'.xlsx',pname='Actas_Consolidadas_Comuna4_'+stamp+'.pdf',wname='Advertencias_Comuna4_'+stamp+'.txt';
-    say('runStatus','Se procesaron '+records.length+' actas. Guardando Excel en Drive…');
-    await saveOutput(xname,xblob,'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
-    say('runStatus','Excel guardado. Guardando PDF consolidado…');
-    await saveOutput(pname,pblob,'application/pdf');
-    say('runStatus','PDF consolidado guardado. Guardando advertencias…');
-    await saveOutput(wname,wblob,'text/plain');
-    say('runStatus','Finalizado. '+records.length+' actas procesadas.\nExcel: '+xname+'\nPDF consolidado: '+pname+'\nAdvertencias: '+wname+'\nLos tres archivos quedaron guardados en la carpeta de Drive de la planilla. Los originales no fueron modificados.');
+    say('runStatus','Se procesaron '+records.length+' actas. Preparando descargas en tu computadora…');
+    downloadBlob(xname,xblob);
+    await wait(700);
+    downloadBlob(pname,pblob);
+    await wait(700);
+    downloadBlob(wname,wblob);
+    say('runStatus','Finalizado. '+records.length+' actas procesadas.\nSe descargaron estos tres archivos en tu computadora:\nExcel: '+xname+'\nPDF consolidado: '+pname+'\nAdvertencias: '+wname+'\nRevisá la carpeta Descargas. Los originales de Drive no fueron modificados.');
   }catch(e){console.error(e);say('runStatus','No se pudo completar el proceso.\n'+(e&&e.message?e.message:e));}
   finally{setBusy(false);}
 }
