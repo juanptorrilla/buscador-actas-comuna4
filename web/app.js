@@ -111,13 +111,35 @@ async function makeExcel(records){
 async function makeMergedPdf(files){
   const merged=await PDFLib.PDFDocument.create();
   for(const item of files){
-    let src;
-    try{src=await PDFLib.PDFDocument.load(item.bytes,{ignoreEncryption:true});}
-    catch(e){throw new Error('No se pudo incorporar al PDF consolidado el archivo "'+item.name+'". El PDF fue descargado, pero la biblioteca no pudo interpretar su estructura. Detalle: '+(e&&e.message?e.message:String(e)));}
-    const pages=await merged.copyPages(src,src.getPageIndices());pages.forEach(p=>merged.addPage(p));
+    let pdf;
+    try{
+      pdf=await pdfjsLib.getDocument({data:item.bytes.slice()}).promise;
+    }catch(e){
+      throw new Error('No se pudo abrir para consolidar el archivo "'+item.name+'". Detalle: '+(e&&e.message?e.message:String(e)));
+    }
+    for(let pageNo=1;pageNo<=pdf.numPages;pageNo++){
+      const page=await pdf.getPage(pageNo);
+      const scale=1.5,viewport=page.getViewport({scale:scale});
+      const canvas=document.createElement('canvas');
+      canvas.width=Math.ceil(viewport.width);
+      canvas.height=Math.ceil(viewport.height);
+      const ctx=canvas.getContext('2d',{alpha:false});
+      await page.render({canvasContext:ctx,viewport:viewport, background:'rgb(255,255,255)'}).promise;
+      const dataUrl=canvas.toDataURL('image/png');
+      const base64=dataUrl.split(',')[1];
+      const binary=atob(base64),pngBytes=new Uint8Array(binary.length);
+      for(let i=0;i<binary.length;i++)pngBytes[i]=binary.charCodeAt(i);
+      const image=await merged.embedPng(pngBytes);
+      const outPage=merged.addPage([viewport.width/scale,viewport.height/scale]);
+      outPage.drawImage(image,{x:0,y:0,width:viewport.width/scale,height:viewport.height/scale});
+      canvas.width=0;canvas.height=0;
+    }
+    pageCleanup_(pdf);
   }
   return new Blob([await merged.save()],{type:'application/pdf'});
 }
+function pageCleanup_(pdf){try{pdf.cleanup();pdf.destroy();}catch(e){}}
+
 function blobToBase64(blob){return new Promise((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve(String(reader.result).split(',')[1]);reader.onerror=()=>reject(new Error('No se pudo preparar el archivo para guardarlo en Drive.'));reader.readAsDataURL(blob);});}
 function base64ToBytes(base64,filename,mimeType){if(typeof base64!=='string'||!base64.length)throw new Error('Google Drive no devolvió el contenido del archivo '+(filename||'PDF')+'.');let bin;try{bin=atob(base64.replace(/\\s/g,''));}catch(e){throw new Error('El contenido recibido para '+(filename||'el PDF')+' no tiene una codificación válida.');}const bytes=new Uint8Array(bin.length);for(let i=0;i<bin.length;i++)bytes[i]=bin.charCodeAt(i);const header=Array.from(bytes.slice(0,8)).map(b=>b.toString(16).padStart(2,'0')).join(' ');if(bytes.length<5||String.fromCharCode(...bytes.slice(0,5))!=='%PDF-')throw new Error('El archivo "'+(filename||'sin nombre')+'" llegó sin encabezado PDF. Tipo informado: '+(mimeType||'no informado')+'. Tamaño recibido: '+bytes.length+' bytes. Encabezado hexadecimal: '+(header||'vacío')+'.');return bytes;}
 async function saveOutput(name,blob,mimeType){
