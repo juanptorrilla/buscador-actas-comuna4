@@ -1,15 +1,10 @@
 # Buscador de Actas – Comuna 4
 
-Aplicación de escritorio para Windows 11 para localizar actas PDF en Google Drive, extraer datos a una copia de la planilla Excel y generar un PDF consolidado y un informe de advertencias.
+Aplicación de escritorio para Windows 11. Busca PDF digitales en Google Drive por número de acta y/o domicilio, extrae datos a una copia Excel, une los originales en orden ascendente y genera advertencias para revisión.
 
-## Estado
+El workflow **Compilar EXE Windows** crea un ejecutable autónomo en GitHub Actions.
 
-Proyecto en preparación. El ejecutable se publicará como artefacto de GitHub Actions cuando estén incorporados y validados el programa, la plantilla y la configuración de Google Drive.
+## Primera conexión a Drive
+Se debe seleccionar un archivo OAuth `credentials.json` de tipo aplicación de escritorio, creado en Google Cloud con Google Drive API habilitada. En la primera búsqueda, Google solicita autorización. La aplicación lee los PDF y guarda los tres resultados en la carpeta de Drive de la planilla configurada.
 
-## Privacidad
-
-No subir a este repositorio PDFs de actas, planillas con datos, credenciales OAuth ni tokens. Los archivos privados y compilados están excluidos mediante `.gitignore`.
-
-## Requisitos de uso
-
-El programa final será un `.exe` autocontenido para Windows. La primera conexión a Google Drive requerirá autorización del usuario mediante Google OAuth.
+No subir credenciales, tokens, PDF de actas ni planillas con datos al repositorio.
