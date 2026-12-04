@@ -1,4 +1,4 @@
-const CACHE='actas-comuna4-v5';
+const CACHE='actas-comuna4-v6';
 const FILES=['./','./index.html','./app.js','./manifest.webmanifest','./icon.svg'];
 self.addEventListener('install',event=>{
   self.skipWaiting();
