@@ -90,7 +90,7 @@ function parsePdfText(full,filename){
   number=clean(number).replace(/\s+[xX]$/,'').replace(/\s*\(?exacto\)?$/i,'').trim();
   let reference='';m=number.match(/\s+((?:\d+[+-]|[+-]\d+|FTE|EJ\.?|FDO\.?|PB|UF|LOCAL|ESQ\.?)(?:\s+(?:FTE|EJ\.?|FDO\.?|PB|UF|LOCAL|ESQ\.?))*)$/i);
   if(m){reference=clean(m[1]).toUpperCase();number=clean(number.slice(0,m.index));}
-  let species='';m=first.match(/Especie\s+bot[aá]nica\s*:\s*(.*?)(?:\n|$)/i);if(m)species=clean(m[1]);
+  let species='';m=first.match(/Especie\s+bot[aá]nica\s*:\s*(.*?)(?:\n|$)/i);if(m)species=literal(m[1]);
   let height='',dap='';m=first.match(/Altura\s+aprox\.\s*\(m\)\s*:\s*([\d.,]+).*?DAP\s*\(cm\)\s*:\s*([\d.,]+)/is);if(m){height=clean(m[1]);dap=clean(m[2]);}
   let notice='';m=first.match(/Aviso\s*:\s*([^\n]*)/i);if(m)notice=clean(m[1]);
   [['calle',street],['altura/domicilio',number],['especie',species],['altura del árbol',height],['DAP',dap]].forEach(pair=>{if(!pair[1])warnings.push('No se pudo extraer el campo '+pair[0]+'.');});
