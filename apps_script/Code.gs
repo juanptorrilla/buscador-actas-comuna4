@@ -74,7 +74,7 @@ function listarPdf_(terms) {
   const clauses = [];
   terms.forEach(function(term) {
     const safe = term.replace(/\\/g, '\\\\').replace(/'/g, "\\'");
-    clauses.push("name contains '" + safe + "'");
+    clauses.push("title contains '" + safe + "'");
     clauses.push("fullText contains '" + safe + "'");
   });
   const query = "mimeType = 'application/pdf' and trashed = false and (" + clauses.join(' or ') + ")";
