@@ -66,18 +66,9 @@ function obtenerEstado_() {
 }
 
 function listarPdf_(terms) {
-  if (!Array.isArray(terms)) throw new Error('Los criterios de búsqueda no son válidos.');
-  terms = terms.map(function(x) { return String(x || '').trim(); }).filter(Boolean);
-  if (!terms.length) throw new Error('Ingresá al menos un número de acta o domicilio.');
-  if (terms.length > 100) throw new Error('Se permiten hasta 100 criterios por búsqueda.');
-
-  const clauses = [];
-  terms.forEach(function(term) {
-    const safe = term.replace(/\\/g, '\\\\').replace(/'/g, "\\'");
-    clauses.push("name contains '" + safe + "'");
-    clauses.push("fullText contains '" + safe + "'");
-  });
-  const query = "mimeType = 'application/pdf' and trashed = false and (" + clauses.join(' or ') + ")";
+  // Busca todos los PDF visibles para la cuenta que ejecuta el proyecto de Apps Script.
+  // El despliegue debe ejecutarse como extraccionesc4@gmail.com.
+  const query = "mimeType = 'application/pdf' and trashed = false";
   const iterator = DriveApp.searchFiles(query);
   const files = [];
   while (iterator.hasNext()) {
@@ -88,7 +79,6 @@ function listarPdf_(terms) {
       url: file.getUrl(),
       mimeType: file.getMimeType()
     });
-    if (files.length >= 500) break;
   }
   return files;
 }
