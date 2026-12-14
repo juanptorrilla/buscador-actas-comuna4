@@ -5,34 +5,52 @@
 <script>
 (function () {
   'use strict';
-  // Solo se aceptan mensajes de la aplicación publicada en GitHub Pages.
-  var allowedOrigin = 'https://juanptorrilla.github.io';
 
-  function reply(id, ok, value) {
+  // Orígenes autorizados: GitHub Pages y los orígenes locales de Capacitor
+  // utilizados por las versiones Android/iOS de la aplicación.
+  var allowedOrigins = [
+    'https://juanptorrilla.github.io',
+    'https://localhost',
+    'http://localhost',
+    'capacitor://localhost'
+  ];
+
+  function isAllowedOrigin(origin) {
+    return allowedOrigins.indexOf(origin) !== -1;
+  }
+
+  function reply(targetOrigin, id, ok, value) {
     window.top.postMessage({
       type: 'ACTAS_BRIDGE_RESULT',
       id: id,
       ok: ok,
       value: value
-    }, allowedOrigin);
+    }, targetOrigin);
   }
 
   window.addEventListener('message', function (event) {
-    if (event.origin !== allowedOrigin) return;
+    // Solo se procesa una llamada proveniente de la ventana principal
+    // y desde un origen expresamente autorizado.
+    if (event.source !== window.top || !isAllowedOrigin(event.origin)) return;
+
     var message = event.data || {};
     if (message.type !== 'ACTAS_BRIDGE_CALL' || !message.id || !message.action) return;
 
     google.script.run
       .withSuccessHandler(function (result) {
-        reply(message.id, true, result);
+        reply(event.origin, message.id, true, result);
       })
       .withFailureHandler(function (error) {
-        reply(message.id, false, { message: error && error.message ? error.message : String(error) });
+        reply(event.origin, message.id, false, {
+          message: error && error.message ? error.message : String(error)
+        });
       })
       .dispatch(message.action, message.payload || {});
   });
 
-  window.top.postMessage({ type: 'ACTAS_BRIDGE_READY' }, allowedOrigin);
+  // El HTML principal valida que el mensaje provenga de este iframe
+  // y que su origen sea el dominio de Google Apps Script.
+  window.top.postMessage({ type: 'ACTAS_BRIDGE_READY' }, '*');
 })();
 </script>
 </body>
