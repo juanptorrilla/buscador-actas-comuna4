@@ -71,25 +71,52 @@ function listarPdf_(terms) {
   if (!terms.length) throw new Error('Ingresá al menos un número de acta o domicilio.');
   if (terms.length > 100) throw new Error('Se permiten hasta 100 criterios por búsqueda.');
 
-  const clauses = [];
+  // Buscar cada criterio por separado evita que una consulta OR extensa
+  // deje afuera coincidencias del contenido indexado de los PDF.
+  // Para domicilios, exigir que estén presentes todos los términos evita
+  // depender de que Drive indexe la dirección como una frase idéntica.
+  const found = {};
   terms.forEach(function(term) {
-    const safe = term.replace(/\\/g, '\\\\').replace(/'/g, "\\'");
-    clauses.push("title contains '" + safe + "'");
-    clauses.push("fullText contains '" + safe + "'");
+    const tokens = term
+      .normalize('NFD').replace(/[\\u0300-\\u036f]/g, '')
+      .toUpperCase()
+      .match(/[A-Z0-9]+/g) || [];
+    if (!tokens.length) return;
+
+    const clauses = tokens.map(function(token) {
+      const safe = token.replace(/\\\\/g, '\\\\\\\').replace(/'/g, "\\\\'");
+      return "fullText contains '" + safe + "'";
+    });
+    const contentQuery = "mimeType = 'application/pdf' and trashed = false and (" +
+      clauses.join(' and ') + ")";
+    const contentFiles = DriveApp.searchFiles(contentQuery);
+    while (contentFiles.hasNext()) {
+      const file = contentFiles.next();
+      found[file.getId()] = file;
+    }
+
+    // También revisar el nombre del archivo usando el primer término,
+    // útil cuando el número de acta está incluido en el nombre.
+    const titleToken = tokens[tokens.length - 1];
+    const safeTitle = titleToken.replace(/\\\\/g, '\\\\\\\').replace(/'/g, "\\\\'");
+    const titleQuery = "mimeType = 'application/pdf' and trashed = false and title contains '" +
+      safeTitle + "'";
+    const titleFiles = DriveApp.searchFiles(titleQuery);
+    while (titleFiles.hasNext()) {
+      const file = titleFiles.next();
+      found[file.getId()] = file;
+    }
   });
-  const query = "mimeType = 'application/pdf' and trashed = false and (" + clauses.join(' or ') + ")";
-  const iterator = DriveApp.searchFiles(query);
-  const files = [];
-  while (iterator.hasNext()) {
-    const file = iterator.next();
-    files.push({
+
+  return Object.keys(found).map(function(id) {
+    const file = found[id];
+    return {
       id: file.getId(),
       name: file.getName(),
       url: file.getUrl(),
       mimeType: file.getMimeType()
-    });
-  }
-  return files;
+    };
+  });
 }
 
 function obtenerPdf_(id) {
