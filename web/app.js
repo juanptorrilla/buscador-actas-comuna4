@@ -76,7 +76,7 @@ function parsePdfText(full,filename){
   const pages=full.pages||[],whole=pages.join('\n'),warnings=[];
   let fm=filename.match(/(?:ACTA\s*)?(\d{4,})/i),fileNo=fm?fm[1]:'';
   // El número se toma del campo del documento, no del nombre del archivo.
-  let rm=whole.match(/(?:INFORME\\s*)?N[°º.]?\\s*[:\\-]?\\s*([A-Z0-9][A-Z0-9./-]*)/i);
+  let rm=whole.match(/(?:INFORME\s*)?N[°º.]?\s*[:\-]?\s*([A-Z0-9][A-Z0-9./-]*)/i);
   const reportNo=rm?literal(rm[1]):'';
   if(fileNo&&reportNo&&fileNo!==reportNo)warnings.push('Número distinto: nombre del archivo '+fileNo+'; informe dentro del PDF '+reportNo+'.');
   else if(fileNo&&!reportNo)warnings.push('No se pudo leer el número de informe dentro del PDF; el archivo indica '+fileNo+'.');
