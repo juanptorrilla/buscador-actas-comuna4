@@ -1,6 +1,6 @@
 'use strict';
 const SHEET_ID='1QfUU7ybYMtGfczeKFf40-Aw_Lx-g-8Y3';
-const BRIDGE_URL='https://script.google.com/macros/s/AKfycbzWlQ88kQXKhz8xPu3RfW2Igy77rb3wSB5uh3F5z1DGlXfFttfaRpEQtEX9tCx-vwPr/exec';
+const BRIDGE_URL='https://script.google.com/macros/s/AKfycbx-GsBpin-i0m7orU3UaqlFW8RKwlkFLuTMi11RtDS-ZRfCo9HRiDrN_Lep4NAEY6XK/exec';
 let busy=false, bridgeReady=false, connected=false, pending=new Map(), bridgeFrame=null, bridgeWindow=null;
 const $=id=>document.getElementById(id);
 const say=(id,msg)=>$(id).textContent=msg;
@@ -9,14 +9,29 @@ const clean=s=>String(s||'').replace(/\s+/g,' ').trim().replace(/^[\s:;]+|[\s:;]
 const literal=s=>String(s??'').trim();
 function actaKey(value){const v=literal(value);if(!v)return '';if(/^\d+$/.test(v))return v.replace(/^0+(?=\d)/,'');return v.replace(/\s+/g,' ').toLocaleUpperCase('es');}
 function setBusy(v){busy=v;$('search').disabled=v||!connected;$('connect').disabled=v;}
+let bridgePingTimer=null, bridgePingCount=0;
+function startBridgeHandshake(){
+  if(bridgePingTimer)clearInterval(bridgePingTimer);
+  bridgePingCount=0;
+  bridgePingTimer=setInterval(()=>{
+    if(bridgeReady){clearInterval(bridgePingTimer);bridgePingTimer=null;return;}
+    if(!bridgeFrame||!bridgeFrame.contentWindow||bridgePingCount++>50){
+      if(bridgePingTimer){clearInterval(bridgePingTimer);bridgePingTimer=null;}
+      if(!bridgeReady)say('authStatus','No se pudo iniciar el puente con Google. Revisá la conexión e intentá recargar la aplicación.');
+      return;
+    }
+    bridgeFrame.contentWindow.postMessage({type:'ACTAS_BRIDGE_PING'},'*');
+  },600);
+}
 function setupBridge(){
   bridgeFrame=document.createElement('iframe');
   bridgeFrame.id='actasBridge';
   bridgeFrame.title='Conexión segura con Google Drive';
   bridgeFrame.setAttribute('aria-hidden','true');
-  bridgeFrame.style.cssText='position:absolute;width:1px;height:1px;left:-10000px;border:0;';
+  bridgeFrame.style.cssText='position:fixed;width:1px;height:1px;left:0;top:0;opacity:0;pointer-events:none;border:0;';
   bridgeFrame.src=BRIDGE_URL;
   document.body.appendChild(bridgeFrame);
+  startBridgeHandshake();
 }
 function bridgeCall(action,payload){
   return new Promise((resolve,reject)=>{
@@ -30,10 +45,10 @@ function bridgeCall(action,payload){
 window.addEventListener('message',event=>{
   const data=event.data||{};
   if(data.type==='ACTAS_BRIDGE_READY'){
-    const host=String(event.origin||'');
-    if(host!=='https://script.google.com'&&host.indexOf('googleusercontent.com')===-1)return;
+    if(!bridgeFrame||event.source!==bridgeFrame.contentWindow)return;
     bridgeWindow=event.source;
     bridgeReady=true;
+    if(bridgePingTimer){clearInterval(bridgePingTimer);bridgePingTimer=null;}
     say('authStatus','Servidor disponible. Ingresá tu clave y presioná “Conectar con Google Drive”.');
     return;
   }
