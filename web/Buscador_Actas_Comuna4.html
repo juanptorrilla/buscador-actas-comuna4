@@ -44,12 +44,29 @@ function actaKey(value){
   return v.replace(/\s+/g,' ').toLocaleUpperCase('es');
 }
 function setBusy(v){busy=v;$('search').disabled=v||!connected;$('connect').disabled=v;}
+let bridgePingTimer=null, bridgePingCount=0;
+function startBridgeHandshake(){
+  if(bridgePingTimer)clearInterval(bridgePingTimer);
+  bridgePingCount=0;
+  bridgePingTimer=setInterval(()=>{
+    if(bridgeReady){clearInterval(bridgePingTimer);bridgePingTimer=null;return;}
+    if(!bridgeFrame||!bridgeFrame.contentWindow||bridgePingCount++>50){
+      if(bridgePingTimer){clearInterval(bridgePingTimer);bridgePingTimer=null;}
+      if(!bridgeReady)say('authStatus','No se pudo iniciar el puente con Google. Revisá la conexión e intentá recargar la aplicación.');
+      return;
+    }
+    bridgeFrame.contentWindow.postMessage({type:'ACTAS_BRIDGE_PING'},'*');
+  },600);
+}
 function setupBridge(){
   bridgeFrame=document.createElement('iframe');
   bridgeFrame.id='actasBridge';
   bridgeFrame.title='Conexión segura con Google Drive';
   bridgeFrame.setAttribute('aria-hidden','true');
-  bridgeFrame.style.cssText='position:absolute;width:1px;height:1px;left:-10000px;border:0;';
+  // Mantener el marco dentro del viewport: algunos WebView móviles suspenden
+  // los iframes ubicados muy lejos de la pantalla.
+  bridgeFrame.style.cssText='position:fixed;width:1px;height:1px;left:0;top:0;opacity:0;pointer-events:none;border:0;';
+  bridgeFrame.onload=startBridgeHandshake;
   bridgeFrame.src=BRIDGE_URL;
   document.body.appendChild(bridgeFrame);
 }
