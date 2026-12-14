@@ -6,6 +6,8 @@ const $=id=>document.getElementById(id);
 const say=(id,msg)=>$(id).textContent=msg;
 const norm=s=>String(s||'').normalize('NFKD').replace(/[\u0300-\u036f]/g,'').replace(/\s+/g,' ').trim().toLowerCase();
 const clean=s=>String(s||'').replace(/\s+/g,' ').trim().replace(/^[\s:;]+|[\s:;]+$/g,'');
+const literal=s=>String(s??'').trim();
+function actaKey(value){const v=literal(value);if(!v)return '';if(/^\d+$/.test(v))return v.replace(/^0+(?=\d)/,'');return v.replace(/\s+/g,' ').toLocaleUpperCase('es');}
 function setBusy(v){busy=v;$('search').disabled=v||!connected;$('connect').disabled=v;}
 function setupBridge(){
   bridgeFrame=document.createElement('iframe');
@@ -73,15 +75,15 @@ $('clear').onclick=()=>{$('terms').value='';say('runStatus','Búsqueda limpiada.
 function parsePdfText(full,filename){
   const pages=full.pages||[],whole=pages.join('\n'),warnings=[];
   let fm=filename.match(/(?:ACTA\s*)?(\d{4,})/i),fileNo=fm?fm[1]:'';
-  let rm=whole.match(/INFORME\s*N[°º.]?\s*[:\-]?\s*(\d{4,})/i);
-  if(!rm)rm=whole.match(/INFORME\s*N[°º.]?\s*\n\s*(\d{4,})/i);
-  const reportNo=rm?rm[1]:'';
+  // El número se toma del campo del documento, no del nombre del archivo.
+  let rm=whole.match(/(?:INFORME\\s*)?N[°º.]?\\s*[:\\-]?\\s*([A-Z0-9][A-Z0-9./-]*)/i);
+  const reportNo=rm?literal(rm[1]):'';
   if(fileNo&&reportNo&&fileNo!==reportNo)warnings.push('Número distinto: nombre del archivo '+fileNo+'; informe dentro del PDF '+reportNo+'.');
   else if(fileNo&&!reportNo)warnings.push('No se pudo leer el número de informe dentro del PDF; el archivo indica '+fileNo+'.');
   else if(reportNo&&!fileNo)warnings.push('No se pudo identificar un número de acta en el nombre del archivo.');
   const first=pages[0]||'';let street='',number='';
   let m=first.match(/Calle\s*:\s*(.*?)\s+N[°º]?\s*(.*?)\s*(?:Arbol Seco|Árbol Seco|Arbol Semi|Árbol Semi|$)/is);
-  if(m){street=clean(m[1]);number=clean(m[2]);}
+  if(m){street=literal(m[1]);number=clean(m[2]);}
   if(!street){const second=pages[1]||whole;m=second.match(/CALLE\s*:\s*(.*?)\s+(\d{1,5}[^\n]*)/i);if(m){street=clean(m[1]);number=clean(m[2]);}}
   number=number.split(/\s+(?:Arbol|Árbol)\s+(?:Seco|Semi)/i)[0];
   number=clean(number).replace(/\s+[xX]$/,'').replace(/\s*\(?exacto\)?$/i,'').trim();
@@ -91,7 +93,7 @@ function parsePdfText(full,filename){
   let height='',dap='';m=first.match(/Altura\s+aprox\.\s*\(m\)\s*:\s*([\d.,]+).*?DAP\s*\(cm\)\s*:\s*([\d.,]+)/is);if(m){height=clean(m[1]);dap=clean(m[2]);}
   let notice='';m=first.match(/Aviso\s*:\s*([^\n]*)/i);if(m)notice=clean(m[1]);
   [['calle',street],['altura/domicilio',number],['especie',species],['altura del árbol',height],['DAP',dap]].forEach(pair=>{if(!pair[1])warnings.push('No se pudo extraer el campo '+pair[0]+'.');});
-  return {acta:reportNo||fileNo,file_number:fileNo,report_number:reportNo,calle:street,altura_domicilio:number,referencia:reference,especie:species,altura_arbol:height,dap:dap,aviso:notice,filename:filename,warnings:warnings};
+  return {acta:reportNo,file_number:fileNo,report_number:reportNo,calle:street,altura_domicilio:number,referencia:reference,especie:species,altura_arbol:height,dap:dap,aviso:notice,filename:filename,warnings:warnings};
 }
 async function extractPdf(bytes,filename){
   const pdf=await pdfjsLib.getDocument({data:bytes.slice()}).promise,pages=[];
@@ -177,12 +179,19 @@ async function run(){
     const found=await bridgeCall('listPdfs',{terms:terms});
     if(!found.length){say('runStatus','No se encontraron PDF coincidentes en Google Drive.');return;}
     say('runStatus',found.length+' PDF coincidentes. Descargando y leyendo…');
-    const records=[],originals=[];
+    const records=[],originals=[],seenDriveIds=new Set(),seenActas=new Map(),duplicateNotes=[];
     for(let i=0;i<found.length;i++){
+      if(seenDriveIds.has(found[i].id))continue;
+      seenDriveIds.add(found[i].id);
       say('runStatus','Leyendo PDF '+(i+1)+'/'+found.length+': '+found[i].name);
       const file=await bridgeCall('getPdf',{id:found[i].id});if(!file||typeof file!=='object')throw new Error('Google Drive devolvió una respuesta vacía al descargar '+found[i].name+'.');const bytes=base64ToBytes(file.base64,file.name||found[i].name,file.mimeType);
       const rec=await extractPdf(bytes,file.name);
-      if(matchesTerm(rec,file.name,terms)){rec.drive_id=file.id;records.push(rec);originals.push({bytes:bytes,name:file.name,record:rec});}
+      if(!matchesTerm(rec,file.name,terms))continue;
+      rec.drive_id=file.id;
+      const key=actaKey(rec.acta);
+      if(key&&seenActas.has(key)){duplicateNotes.push('Acta '+rec.acta+': se omitió el archivo duplicado "'+rec.filename+'". Se conservó "'+seenActas.get(key)+'".');continue;}
+      if(key)seenActas.set(key,rec.filename);
+      records.push(rec);originals.push({bytes:bytes,name:file.name,record:rec});
     }
     if(!records.length){say('runStatus','Drive encontró archivos, pero ninguno confirmó los criterios al revisar el texto extraído. No se generaron resultados.');return;}
     records.sort(sortKey);originals.sort((a,b)=>sortKey(a.record,b.record));
@@ -192,17 +201,18 @@ async function run(){
     const stamp=new Date().toISOString().replace(/[-:T]/g,'').slice(0,14);
     const xblob=await makeExcel(records),pblob=await makeMergedPdf(originals);
     let warn='ADVERTENCIAS PARA REVISION MANUAL\n\n';
+    if(duplicateNotes.length)warn+='DUPLICADOS OMITIDOS\n'+duplicateNotes.map(x=>' - '+x).join('\n')+'\n\n';
     for(const x of records)if(x.warnings.length)warn+=x.filename+' | ACTA '+(x.acta||'SIN IDENTIFICAR')+'\n'+x.warnings.map(w=>'  - '+w).join('\n')+'\n\n';
     if(warn==='ADVERTENCIAS PARA REVISION MANUAL\n\n')warn+='No se detectaron inconsistencias en los campos controlados.\n';
     const wblob=new Blob([warn],{type:'text/plain;charset=utf-8'});
     const xname='Actas_Comuna4_'+stamp+'.xlsx',pname='Actas_Consolidadas_Comuna4_'+stamp+'.pdf',wname='Advertencias_Comuna4_'+stamp+'.txt';
-    say('runStatus','Se procesaron '+records.length+' actas. Preparando descargas en tu computadora…');
+    say('runStatus','Se procesaron '+records.length+' actas. Duplicados omitidos: '+duplicateNotes.length+'. Preparando descargas en tu computadora…');
     downloadBlob(xname,xblob);
     await wait(700);
     downloadBlob(pname,pblob);
     await wait(700);
     downloadBlob(wname,wblob);
-    say('runStatus','Finalizado. '+records.length+' actas procesadas.\nSe descargaron estos tres archivos en tu computadora:\nExcel: '+xname+'\nPDF consolidado: '+pname+'\nAdvertencias: '+wname+'\nRevisá la carpeta Descargas. Los originales de Drive no fueron modificados.');
+    say('runStatus','Finalizado. '+records.length+' actas procesadas. Duplicados omitidos: '+duplicateNotes.length+'.\nSe descargaron estos tres archivos en tu computadora:\nExcel: '+xname+'\nPDF consolidado: '+pname+'\nAdvertencias: '+wname+'\nRevisá la carpeta Descargas. Los originales de Drive no fueron modificados.');
   }catch(e){console.error(e);say('runStatus','No se pudo completar el proceso.\n'+(e&&e.message?e.message:e));}
   finally{setBusy(false);}
 }
