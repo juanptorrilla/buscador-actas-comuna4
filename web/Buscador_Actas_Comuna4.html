@@ -1,0 +1,246 @@
+<!doctype html>
+<html lang="es"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#174a3a"><meta name="description" content="Buscador y procesador de actas de arbolado de la Comuna 4">
+
+<title>Buscador de Actas – Comuna 4</title>
+<style>
+:root{font-family:Arial,sans-serif;color:#1d2924;background:#f3f6f4}*{box-sizing:border-box}body{margin:0}.wrap{max-width:980px;margin:28px auto;padding:0 18px}.head{background:#174a3a;color:white;border-radius:16px;padding:24px 26px}.head h1{margin:0 0 8px;font-size:24px}.head p{margin:0;opacity:.9}.panel{background:white;border:1px solid #dce5df;border-radius:14px;padding:20px;margin-top:16px;box-shadow:0 3px 14px #163b2910}.panel h2{font-size:18px;margin:0 0 14px}.hint{color:#58675f;font-size:14px;line-height:1.5}.field{display:block;font-weight:600;margin:12px 0 6px}input,textarea{width:100%;padding:11px 12px;border:1px solid #bdcbc2;border-radius:8px;font:inherit}textarea{min-height:120px;resize:vertical}.row{display:flex;gap:10px;flex-wrap:wrap}.row>*{flex:1;min-width:220px}button{border:0;border-radius:9px;padding:12px 16px;background:#176447;color:white;font-weight:700;cursor:pointer}button.secondary{background:#e7eee9;color:#174a3a;border:1px solid #c9d8ce}button:disabled{opacity:.55;cursor:wait}.status{white-space:pre-wrap;background:#f0f5f1;border-radius:8px;padding:12px;margin-top:12px;min-height:44px;font-size:14px}.small{font-size:12px;color:#68766e}.hidden{display:none}.install{background:#fff7df;border:1px solid #f0d78d;color:#55451c;padding:12px;border-radius:9px;margin-top:12px}.foot{padding:18px 4px;color:#6a756f;font-size:12px}
+</style>
+<script src="https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/pdf.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/exceljs@4.4.0/dist/exceljs.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/pdf-lib@1.17.1/dist/pdf-lib.min.js"></script>
+</head><body><main class="wrap">
+<header class="head"><h1>BUSCADOR DE ACTAS – COMUNA 4</h1><p>Buscar actas digitales en Google Drive, completar la planilla y consolidar los PDF.</p></header>
+<section class="panel"><h2>1. Conexión con Google Drive</h2><p class="hint">La conexión se realiza mediante el servidor privado de Google Apps Script. No necesitás configurar OAuth ni compartir tu contraseña de Google.</p>
+<label class="field" for="templateFile">Plantilla Excel original</label><input id="templateFile" type="file" accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"><p class="small">Seleccioná el archivo RS (cuadro en blanco).xlsx. Se guarda en este navegador para conservar el formato.</p>
+<label class="field" for="accessKey">Clave de acceso</label><input id="accessKey" type="password" placeholder="Ingresá la clave configurada en Apps Script" autocomplete="current-password">
+<div class="row" style="margin-top:12px"><button id="saveKey" class="secondary">Guardar clave en este navegador</button><button id="connect">Conectar con Google Drive</button></div>
+<p class="small">La clave se guarda únicamente en este navegador. No la compartas ni la publiques en GitHub.</p><div id="authStatus" class="status">Iniciando conexión con el servidor…</div></section>
+<section class="panel"><h2>2. Buscar actas</h2><p class="hint">Ingresá un criterio por línea: número de acta o domicilio. Podés combinar ambos. La búsqueda se realiza sobre el nombre y el texto indexado de los PDF de Drive.</p>
+<label class="field" for="terms">Números de acta y/o domicilios</label><textarea id="terms" placeholder="8297&#10;AZARA 1537&#10;CAYASTA 3350"></textarea>
+<div class="row" style="margin-top:12px"><button id="search" disabled>Buscar, generar archivos y descargar</button><button id="clear" class="secondary">Limpiar</button></div><div id="runStatus" class="status">Esperando conexión con Google Drive.</div></section>
+<section class="panel"><h2>Qué genera</h2><ul class="hint"><li>Una copia de la plantilla Excel original, sin modificar la plantilla.</li><li>Un PDF consolidado, ordenado por número de acta ascendente.</li><li>Un archivo de advertencias para revisar inconsistencias y campos no identificados.</li><li>Los tres resultados se descargan directamente en tu computadora, en la carpeta de descargas del navegador.</li></ul><p class="small">Los PDF originales no se modifican. Los datos extraídos deben revisarse antes de utilizarlos como registro definitivo.</p></section>
+<div class="foot">Arbolado – Comuna 4 · Archivo único HTML · Comuna 4</div></main><script>
+'use strict';
+const SHEET_ID='1QfUU7ybYMtGfczeKFf40-Aw_Lx-g-8Y3';
+const BRIDGE_URL='https://script.google.com/macros/s/AKfycbzWlQ88kQXKhz8xPu3RfW2Igy77rb3wSB5uh3F5z1DGlXfFttfaRpEQtEX9tCx-vwPr/exec';
+let busy=false, bridgeReady=false, connected=false, pending=new Map(), bridgeFrame=null, bridgeWindow=null;
+const $=id=>document.getElementById(id);
+const say=(id,msg)=>$(id).textContent=msg;
+const norm=s=>String(s||'').normalize('NFKD').replace(/[\u0300-\u036f]/g,'').replace(/\s+/g,' ').trim().toLowerCase();
+const clean=s=>String(s||'').replace(/\s+/g,' ').trim().replace(/^[\s:;]+|[\s:;]+$/g,'');
+const literal=s=>String(s??'').trim();
+function actaKey(value){const v=literal(value);if(!v)return '';if(/^\d+$/.test(v))return v.replace(/^0+(?=\d)/,'');return v.replace(/\s+/g,' ').toLocaleUpperCase('es');}
+function setBusy(v){busy=v;$('search').disabled=v||!connected;$('connect').disabled=v;}
+function setupBridge(){
+  bridgeFrame=document.createElement('iframe');
+  bridgeFrame.id='actasBridge';
+  bridgeFrame.title='Conexión segura con Google Drive';
+  bridgeFrame.setAttribute('aria-hidden','true');
+  bridgeFrame.style.cssText='position:absolute;width:1px;height:1px;left:-10000px;border:0;';
+  bridgeFrame.src=BRIDGE_URL;
+  document.body.appendChild(bridgeFrame);
+}
+function bridgeCall(action,payload){
+  return new Promise((resolve,reject)=>{
+    if(!bridgeReady||!bridgeWindow){reject(new Error('El servidor de Google todavía está iniciando. Esperá unos segundos y volvé a intentar.'));return;}
+    const id=(window.crypto&&crypto.randomUUID)?crypto.randomUUID():(Date.now().toString(36)+Math.random().toString(36).slice(2));
+    const timer=setTimeout(()=>{pending.delete(id);reject(new Error('El servidor no respondió a tiempo. Revisá la conexión e intentá nuevamente.'));},120000);
+    pending.set(id,{resolve,reject,timer});
+    bridgeWindow.postMessage({type:'ACTAS_BRIDGE_CALL',id:id,action:action,payload:Object.assign({},payload,{key:localStorage.getItem('actas_access_key')||''})},'*');
+  });
+}
+window.addEventListener('message',event=>{
+  const data=event.data||{};
+  if(data.type==='ACTAS_BRIDGE_READY'){
+    const host=String(event.origin||'');
+    if(host!=='https://script.google.com'&&host.indexOf('googleusercontent.com')===-1)return;
+    bridgeWindow=event.source;
+    bridgeReady=true;
+    say('authStatus','Servidor disponible. Ingresá tu clave y presioná “Conectar con Google Drive”.');
+    return;
+  }
+  if(!bridgeReady||event.source!==bridgeWindow)return;
+  if(data.type!=='ACTAS_BRIDGE_RESULT'||!data.id)return;
+  const item=pending.get(data.id);if(!item)return;
+  clearTimeout(item.timer);pending.delete(data.id);
+  if(data.ok)item.resolve(data.value);else item.reject(new Error(data.value&&data.value.message?data.value.message:'Error del servidor de Google Apps Script.'));
+});
+$('accessKey').value=localStorage.getItem('actas_access_key')||'';
+if(localStorage.getItem('actas_template_b64'))$('templateFile').insertAdjacentHTML('afterend','<p class="small" id="templateSaved">Plantilla Excel cargada y guardada en este navegador.</p>');
+$('templateFile').addEventListener('change',async e=>{
+  const f=e.target.files&&e.target.files[0];if(!f)return;
+  try{const buf=await f.arrayBuffer();let bin='';const bytes=new Uint8Array(buf);for(let i=0;i<bytes.length;i+=0x8000)bin+=String.fromCharCode(...bytes.subarray(i,i+0x8000));localStorage.setItem('actas_template_b64',btoa(bin));let el=$('templateSaved');if(!el){el=document.createElement('p');el.id='templateSaved';el.className='small';e.target.after(el)}el.textContent='Plantilla Excel cargada y guardada en este navegador.';}
+  catch(err){say('authStatus','No se pudo guardar la plantilla: '+err.message);}
+});
+$('saveKey').onclick=()=>{
+  const key=$('accessKey').value.trim();
+  if(key.length<20){say('authStatus','La clave debe tener al menos 20 caracteres.');return;}
+  localStorage.setItem('actas_access_key',key);
+  say('authStatus','Clave guardada en este navegador. Ahora presioná “Conectar con Google Drive”.');
+};
+$('connect').onclick=async()=>{
+  const key=$('accessKey').value.trim();
+  if(key.length<20){say('authStatus','Ingresá la clave de acceso que configuraste en Apps Script.');return;}
+  localStorage.setItem('actas_access_key',key);
+  if(!bridgeReady){say('authStatus','El servidor todavía está cargando. Esperá unos segundos y volvé a intentar.');return;}
+  $('connect').disabled=true;say('authStatus','Verificando conexión con Google Drive…');
+  try{
+    const status=await bridgeCall('status',{});
+    connected=!!status.connected;
+    say('authStatus','Conectado correctamente con Google Drive. Carpeta de destino: '+status.folderName+'.');
+    $('search').disabled=false;
+  }catch(err){connected=false;$('search').disabled=true;say('authStatus','No se pudo conectar: '+err.message);}
+  finally{$('connect').disabled=false;}
+};
+$('accessKey').addEventListener('keydown',e=>{if(e.key==='Enter')$('connect').click();});
+$('clear').onclick=()=>{$('terms').value='';say('runStatus','Búsqueda limpiada.');};
+function parsePdfText(full,filename){
+  const pages=full.pages||[],whole=pages.join('\n'),warnings=[];
+  let fm=filename.match(/(?:ACTA\s*)?(\d{4,})/i),fileNo=fm?fm[1]:'';
+  // El número se toma del campo del documento, no del nombre del archivo.
+  let rm=whole.match(/(?:INFORME\s*)?N[°º.]?\s*[:\-]?\s*(\d[\d./-]*)/i);
+  const reportNo=rm?literal(rm[1]):'';
+  if(fileNo&&reportNo&&fileNo!==reportNo)warnings.push('Número distinto: nombre del archivo '+fileNo+'; informe dentro del PDF '+reportNo+'.');
+  if(!reportNo)warnings.push('No se pudo identificar el número de acta dentro del documento; se dejó vacío y no se utilizó el nombre del archivo.');
+  else if(fileNo&&!reportNo)warnings.push('No se pudo leer el número de informe dentro del PDF; el archivo indica '+fileNo+'.');
+  else if(reportNo&&!fileNo)warnings.push('No se pudo identificar un número de acta en el nombre del archivo.');
+  const first=pages[0]||'';let street='',number='';
+  let m=first.match(/Calle\s*:\s*(.*?)\s+N[°º]?\s*(.*?)\s*(?:Arbol Seco|Árbol Seco|Arbol Semi|Árbol Semi|$)/is);
+  if(m){street=literal(m[1]);number=clean(m[2]);}
+  if(!street){const second=pages[1]||whole;m=second.match(/CALLE\s*:\s*(.*?)\s+(\d{1,5}[^\n]*)/i);if(m){street=literal(m[1]);number=clean(m[2]);}}
+  number=number.split(/\s+(?:Arbol|Árbol)\s+(?:Seco|Semi)/i)[0];
+  number=clean(number).replace(/\s+[xX]$/,'').replace(/\s*\(?exacto\)?$/i,'').trim();
+  let reference='';m=number.match(/\s+((?:\d+[+-]|[+-]\d+|FTE|EJ\.?|FDO\.?|PB|UF|LOCAL|ESQ\.?)(?:\s+(?:FTE|EJ\.?|FDO\.?|PB|UF|LOCAL|ESQ\.?))*)$/i);
+  if(m){reference=clean(m[1]).toUpperCase();number=clean(number.slice(0,m.index));}
+  let species='';m=first.match(/Especie\s+bot[aá]nica\s*:\s*(.*?)(?:\n|$)/i);if(m)species=literal(m[1]);
+  let height='',dap='';m=first.match(/Altura\s+aprox\.\s*\(m\)\s*:\s*([\d.,]+).*?DAP\s*\(cm\)\s*:\s*([\d.,]+)/is);if(m){height=clean(m[1]);dap=clean(m[2]);}
+  let notice='';m=first.match(/Aviso\s*:\s*([^\n]*)/i);if(m)notice=clean(m[1]);
+  [['calle',street],['altura/domicilio',number],['especie',species],['altura del árbol',height],['DAP',dap]].forEach(pair=>{if(!pair[1])warnings.push('No se pudo extraer el campo '+pair[0]+'.');});
+  return {acta:reportNo,file_number:fileNo,report_number:reportNo,calle:street,altura_domicilio:number,referencia:reference,especie:species,altura_arbol:height,dap:dap,aviso:notice,filename:filename,warnings:warnings};
+}
+async function extractPdf(bytes,filename){
+  const pdf=await pdfjsLib.getDocument({data:bytes.slice()}).promise,pages=[];
+  for(let p=1;p<=pdf.numPages;p++){const page=await pdf.getPage(p),tc=await page.getTextContent();let line='',out='',lastY=null;for(const it of tc.items){const y=it.transform&&it.transform[5]!==undefined?it.transform[5]:0;if(lastY!==null&&Math.abs(y-lastY)>3){out+=line+'\n';line='';}line+=it.str+' ';lastY=y;}out+=line;pages.push(out);}
+  return parsePdfText({pages:pages},filename);
+}
+function matchesTerm(rec,filename,terms){const hay=norm([filename,rec.acta,rec.calle,rec.altura_domicilio,rec.referencia].join(' '));return terms.some(t=>hay.includes(norm(t)));}
+function sortKey(a,b){const x=parseInt(a.acta,10),y=parseInt(b.acta,10);if(Number.isFinite(x)&&Number.isFinite(y))return x-y;if(Number.isFinite(x))return -1;if(Number.isFinite(y))return 1;return norm(a.acta).localeCompare(norm(b.acta),'es');}
+async function makeExcel(records){
+  const b64=localStorage.getItem('actas_template_b64');
+  if(!b64)throw new Error('Primero seleccioná la plantilla Excel original (RS cuadro en blanco.xlsx) en la sección de conexión.');
+  const raw=Uint8Array.from(atob(b64),c=>c.charCodeAt(0)),wb=new ExcelJS.Workbook();await wb.xlsx.load(raw.buffer);
+  const ws=wb.worksheets[0];for(let r=3;r<=Math.max(ws.rowCount,3);r++){for(let c=1;c<=7;c++)ws.getCell(r,c).value=null;}
+  records.forEach((item,i)=>{const row=ws.getRow(i+3);[item.acta,item.calle,item.altura_domicilio,item.referencia,item.especie,item.altura_arbol,item.dap].forEach((v,j)=>row.getCell(j+1).value=v||'');row.commit();});
+  return new Blob([await wb.xlsx.writeBuffer()],{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'});
+}
+async function makeMergedPdf(files){
+  const merged=await PDFLib.PDFDocument.create();
+  for(const item of files){
+    let pdf;
+    try{
+      pdf=await pdfjsLib.getDocument({data:item.bytes.slice()}).promise;
+    }catch(e){
+      throw new Error('No se pudo abrir para consolidar el archivo "'+item.name+'". Detalle: '+(e&&e.message?e.message:String(e)));
+    }
+    for(let pageNo=1;pageNo<=pdf.numPages;pageNo++){
+      const page=await pdf.getPage(pageNo);
+      const scale=1.5,viewport=page.getViewport({scale:scale});
+      const canvas=document.createElement('canvas');
+      canvas.width=Math.ceil(viewport.width);
+      canvas.height=Math.ceil(viewport.height);
+      const ctx=canvas.getContext('2d',{alpha:false});
+      await page.render({canvasContext:ctx,viewport:viewport, background:'rgb(255,255,255)'}).promise;
+      const dataUrl=canvas.toDataURL('image/png');
+      const base64=dataUrl.split(',')[1];
+      const binary=atob(base64),pngBytes=new Uint8Array(binary.length);
+      for(let i=0;i<binary.length;i++)pngBytes[i]=binary.charCodeAt(i);
+      const image=await merged.embedPng(pngBytes);
+      const outPage=merged.addPage([viewport.width/scale,viewport.height/scale]);
+      outPage.drawImage(image,{x:0,y:0,width:viewport.width/scale,height:viewport.height/scale});
+      canvas.width=0;canvas.height=0;
+    }
+    pageCleanup_(pdf);
+  }
+  return new Blob([await merged.save()],{type:'application/pdf'});
+}
+function pageCleanup_(pdf){try{pdf.cleanup();pdf.destroy();}catch(e){}}
+
+function base64ToBytes(value,name,mimeType){
+  if(typeof value!=='string'||!value.trim())throw new Error('El PDF '+(name||'')+' llegó vacío desde Google Drive.');
+  let base64=value.trim();
+  const comma=base64.indexOf(',');
+  if(base64.startsWith('data:')&&comma!==-1)base64=base64.slice(comma+1);
+  base64=base64.replace(/\\s/g,'').replace(/-/g,'+').replace(/_/g,'/');
+  while(base64.length%4)base64+='=';
+  let binary;
+  try{binary=atob(base64);}catch(error){throw new Error('No se pudo decodificar el PDF '+(name||'')+' recibido desde Google Drive.');}
+  const bytes=new Uint8Array(binary.length);
+  for(let i=0;i<binary.length;i++)bytes[i]=binary.charCodeAt(i);
+  if(bytes.length<5||bytes[0]!==37||bytes[1]!==80||bytes[2]!==68||bytes[3]!==70)throw new Error('El archivo '+(name||'')+' no contiene un PDF válido.');
+  return bytes;
+}
+function downloadBlob(name,blob){
+  const url=URL.createObjectURL(blob);
+  const link=document.createElement('a');
+  link.href=url;
+  link.download=name;
+  link.style.display='none';
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  setTimeout(()=>URL.revokeObjectURL(url),60000);
+}
+function wait(ms){return new Promise(resolve=>setTimeout(resolve,ms));}
+async function run(){
+  if(busy)return;
+  if(!connected){say('runStatus','Primero conectate con Google Drive.');return;}
+  const terms=$('terms').value.split(/\r?\n/).map(clean).filter(Boolean);
+  if(!terms.length){say('runStatus','Ingresá al menos un número de acta o domicilio.');return;}
+  setBusy(true);
+  try{
+    say('runStatus','Buscando PDF en Google Drive…');
+    const found=await bridgeCall('listPdfs',{terms:terms});
+    if(!found.length){say('runStatus','No se encontraron PDF coincidentes en Google Drive.');return;}
+    say('runStatus',found.length+' PDF coincidentes. Descargando y leyendo…');
+    const records=[],originals=[],seenDriveIds=new Set(),seenActas=new Map(),duplicateNotes=[];
+    for(let i=0;i<found.length;i++){
+      if(seenDriveIds.has(found[i].id))continue;
+      seenDriveIds.add(found[i].id);
+      say('runStatus','Leyendo PDF '+(i+1)+'/'+found.length+': '+found[i].name);
+      const file=await bridgeCall('getPdf',{id:found[i].id});if(!file||typeof file!=='object')throw new Error('Google Drive devolvió una respuesta vacía al descargar '+found[i].name+'.');const bytes=base64ToBytes(file.base64,file.name||found[i].name,file.mimeType);
+      const rec=await extractPdf(bytes,file.name);
+      if(!matchesTerm(rec,file.name,terms))continue;
+      rec.drive_id=file.id;
+      const key=actaKey(rec.acta);
+      if(key&&seenActas.has(key)){duplicateNotes.push('Acta '+rec.acta+': se omitió el archivo duplicado "'+rec.filename+'". Se conservó "'+seenActas.get(key)+'".');continue;}
+      if(key)seenActas.set(key,rec.filename);
+      records.push(rec);originals.push({bytes:bytes,name:file.name,record:rec});
+    }
+    if(!records.length){say('runStatus','Drive encontró archivos, pero ninguno confirmó los criterios al revisar el texto extraído. No se generaron resultados.');return;}
+    records.sort(sortKey);originals.sort((a,b)=>sortKey(a.record,b.record));
+    const groups=new Map();
+    for(const x of records){const k=norm(x.calle)+'|'+norm(x.altura_domicilio);if(x.calle&&x.altura_domicilio)groups.set(k,[...(groups.get(k)||[]),x]);}
+    for(const g of groups.values())if(g.length>1)g.forEach(x=>x.warnings.push('Hay más de un PDF para el mismo domicilio dentro de esta búsqueda; verificar si corresponde.'));
+    const stamp=new Date().toISOString().replace(/[-:T]/g,'').slice(0,14);
+    const xblob=await makeExcel(records),pblob=await makeMergedPdf(originals);
+    let warn='ADVERTENCIAS PARA REVISION MANUAL\n\n';
+    if(duplicateNotes.length)warn+='DUPLICADOS OMITIDOS\n'+duplicateNotes.map(x=>' - '+x).join('\n')+'\n\n';
+    for(const x of records)if(x.warnings.length)warn+=x.filename+' | ACTA '+(x.acta||'SIN IDENTIFICAR')+'\n'+x.warnings.map(w=>'  - '+w).join('\n')+'\n\n';
+    if(warn==='ADVERTENCIAS PARA REVISION MANUAL\n\n')warn+='No se detectaron inconsistencias en los campos controlados.\n';
+    const wblob=new Blob([warn],{type:'text/plain;charset=utf-8'});
+    const xname='Actas_Comuna4_'+stamp+'.xlsx',pname='Actas_Consolidadas_Comuna4_'+stamp+'.pdf',wname='Advertencias_Comuna4_'+stamp+'.txt';
+    say('runStatus','Se procesaron '+records.length+' actas. Duplicados omitidos: '+duplicateNotes.length+'. Preparando descargas en tu computadora…');
+    downloadBlob(xname,xblob);
+    await wait(700);
+    downloadBlob(pname,pblob);
+    await wait(700);
+    downloadBlob(wname,wblob);
+    say('runStatus','Finalizado. '+records.length+' actas procesadas. Duplicados omitidos: '+duplicateNotes.length+'.\nSe descargaron estos tres archivos en tu computadora:\nExcel: '+xname+'\nPDF consolidado: '+pname+'\nAdvertencias: '+wname+'\nRevisá la carpeta Descargas. Los originales de Drive no fueron modificados.');
+  }catch(e){console.error(e);say('runStatus','No se pudo completar el proceso.\n'+(e&&e.message?e.message:e));}
+  finally{setBusy(false);}
+}
+$('search').onclick=run;
+setupBridge();
+</script></body></html>
