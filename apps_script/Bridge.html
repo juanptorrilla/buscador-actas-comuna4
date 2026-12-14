@@ -6,8 +6,8 @@
 (function () {
   'use strict';
 
-  // Orígenes autorizados: GitHub Pages y los orígenes locales de Capacitor
-  // utilizados por las versiones Android/iOS de la aplicación.
+  // La página del buscador está en la ventana superior. Apps Script puede
+  // alojar este HTML dentro de uno o más iframes intermedios.
   var allowedOrigins = [
     'https://juanptorrilla.github.io',
     'https://localhost',
@@ -20,7 +20,7 @@
   }
 
   function reply(targetOrigin, id, ok, value) {
-    window.parent.postMessage({
+    window.top.postMessage({
       type: 'ACTAS_BRIDGE_RESULT',
       id: id,
       ok: ok,
@@ -29,9 +29,8 @@
   }
 
   window.addEventListener('message', function (event) {
-    // Solo se procesa una llamada proveniente de la ventana principal
-    // y desde un origen expresamente autorizado.
-    if (event.source !== window.parent || !isAllowedOrigin(event.origin)) return;
+    // Recibir únicamente llamadas de la página superior autorizada.
+    if (event.source !== window.top || !isAllowedOrigin(event.origin)) return;
 
     var message = event.data || {};
     if (message.type !== 'ACTAS_BRIDGE_CALL' || !message.id || !message.action) return;
@@ -48,9 +47,8 @@
       .dispatch(message.action, message.payload || {});
   });
 
-  // El HTML principal valida que el mensaje provenga de este iframe
-  // y que su origen sea el dominio de Google Apps Script.
-  window.parent.postMessage({ type: 'ACTAS_BRIDGE_READY' }, '*');
+  // Avisar directamente a la página del buscador, no al iframe intermedio.
+  window.top.postMessage({ type: 'ACTAS_BRIDGE_READY' }, '*');
 })();
 </script>
 </body>
