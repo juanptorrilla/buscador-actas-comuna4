@@ -6,8 +6,8 @@
 (function () {
   'use strict';
 
-  // La página del buscador está en la ventana superior. Apps Script puede
-  // alojar este HTML dentro de uno o más iframes intermedios.
+  // Google Apps Script puede insertar esta página en un marco intermedio.
+  // Se acepta el documento que la contiene y, como alternativa, la ventana superior.
   var allowedOrigins = [
     'https://juanptorrilla.github.io',
     'https://localhost',
@@ -19,8 +19,12 @@
     return allowedOrigins.indexOf(origin) !== -1;
   }
 
-  function reply(targetOrigin, id, ok, value) {
-    window.top.postMessage({
+  function isHostWindow(source) {
+    return source === window.parent || source === window.top;
+  }
+
+  function reply(targetWindow, targetOrigin, id, ok, value) {
+    targetWindow.postMessage({
       type: 'ACTAS_BRIDGE_RESULT',
       id: id,
       ok: ok,
@@ -29,26 +33,31 @@
   }
 
   window.addEventListener('message', function (event) {
-    // Recibir únicamente llamadas de la página superior autorizada.
-    if (event.source !== window.top || !isAllowedOrigin(event.origin)) return;
+    if (!isHostWindow(event.source) || !isAllowedOrigin(event.origin)) return;
 
     var message = event.data || {};
     if (message.type !== 'ACTAS_BRIDGE_CALL' || !message.id || !message.action) return;
 
+    var caller = event.source;
+    var callerOrigin = event.origin;
+
     google.script.run
       .withSuccessHandler(function (result) {
-        reply(event.origin, message.id, true, result);
+        reply(caller, callerOrigin, message.id, true, result);
       })
       .withFailureHandler(function (error) {
-        reply(event.origin, message.id, false, {
+        reply(caller, callerOrigin, message.id, false, {
           message: error && error.message ? error.message : String(error)
         });
       })
       .dispatch(message.action, message.payload || {});
   });
 
-  // Avisar directamente a la página del buscador, no al iframe intermedio.
-  window.top.postMessage({ type: 'ACTAS_BRIDGE_READY' }, '*');
+  // Anunciar disponibilidad al marco contenedor y a la ventana superior.
+  // El receptor ignora el duplicado si ambos destinos coinciden.
+  var ready = { type: 'ACTAS_BRIDGE_READY' };
+  window.parent.postMessage(ready, '*');
+  if (window.top !== window.parent) window.top.postMessage(ready, '*');
 })();
 </script>
 </body>
