@@ -13,7 +13,13 @@
 </head><body><main class="wrap">
 <header class="head"><h1>BUSCADOR DE ACTAS – COMUNA 4</h1><p>Buscar actas digitales en Google Drive, completar la planilla y consolidar los PDF.</p></header>
 <section class="panel"><h2>1. Conexión con Google Drive</h2><p class="hint">La conexión se realiza mediante el servidor privado de Google Apps Script. No necesitás configurar OAuth ni compartir tu contraseña de Google.</p>
-<p class="hint">El Excel se genera automáticamente con la estructura de la planilla RS: ACTA, CALLE, ALTURA (domicilio), REFERENCIA, ESPECIE, ALTURA (árbol) y DAP.</p>
+<div id="desktopTemplateBox" class="hidden">
+<label class="field" for="templateFile">Plantilla Excel original (solo PC)</label>
+<input id="templateFile" type="file" accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet">
+<p class="small">En una computadora podés seleccionar el archivo RS (cuadro en blanco).xlsx para conservar su formato original. Si no lo seleccionás, se usará la planilla incorporada.</p>
+<p class="small" id="templateSaved"></p>
+</div>
+<p class="hint" id="templateModeHint">En celulares se utiliza automáticamente la planilla incorporada, sin buscar ni pedir archivos.</p>
 <label class="field" for="accessKey">Clave de acceso</label><input id="accessKey" type="password" placeholder="Ingresá la clave configurada en Apps Script" autocomplete="current-password">
 <div class="row" style="margin-top:12px"><button id="saveKey" class="secondary">Guardar clave en este navegador</button><button id="connect">Conectar con Google Drive</button></div>
 <p class="small">La clave se guarda únicamente en este navegador. No la compartas ni la publiques en GitHub.</p><div id="authStatus" class="status">Iniciando conexión con el servidor…</div></section>
@@ -73,6 +79,22 @@ window.addEventListener('message',event=>{
   clearTimeout(item.timer);pending.delete(data.id);
   if(data.ok)item.resolve(data.value);else item.reject(new Error(data.value&&data.value.message?data.value.message:'Error del servidor de Google Apps Script.'));
 });
+// En PC se ofrece seleccionar la plantilla original; en celulares se usa la planilla incorporada.
+const isMobileDevice=()=>/Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent)||((navigator.maxTouchPoints||0)>1&&window.matchMedia('(max-width: 900px)').matches);
+const mobileMode=isMobileDevice();
+if(!mobileMode){
+  $('desktopTemplateBox').classList.remove('hidden');
+  if(localStorage.getItem('actas_template_b64'))$('templateSaved').textContent='Plantilla original guardada en esta computadora.';
+  $('templateFile').addEventListener('change',async e=>{
+    const f=e.target.files&&e.target.files[0];if(!f)return;
+    try{
+      const buf=await f.arrayBuffer();let bin='';const bytes=new Uint8Array(buf);
+      for(let i=0;i<bytes.length;i+=0x8000)bin+=String.fromCharCode(...bytes.subarray(i,i+0x8000));
+      localStorage.setItem('actas_template_b64',btoa(bin));
+      $('templateSaved').textContent='Plantilla original cargada y guardada en esta computadora.';
+    }catch(err){say('authStatus','No se pudo guardar la plantilla: '+err.message);}
+  });
+}
 $('accessKey').value=localStorage.getItem('actas_access_key')||'';
 $('saveKey').onclick=()=>{
   const key=$('accessKey').value.trim();
@@ -137,6 +159,19 @@ async function extractPdf(bytes,filename){
 function matchesTerm(rec,filename,terms){const hay=norm([filename,rec.acta,rec.calle,rec.altura_domicilio,rec.referencia].join(' '));return terms.some(t=>hay.includes(norm(t)));}
 function sortKey(a,b){const x=parseInt(a.acta,10),y=parseInt(b.acta,10);if(Number.isFinite(x)&&Number.isFinite(y))return x-y;if(Number.isFinite(x))return -1;if(Number.isFinite(y))return 1;return norm(a.acta).localeCompare(norm(b.acta),'es');}
 async function makeExcel(records){
+  const savedTemplate=!mobileMode?localStorage.getItem('actas_template_b64'):null;
+  if(savedTemplate){
+    const raw=Uint8Array.from(atob(savedTemplate),c=>c.charCodeAt(0)),wb=new ExcelJS.Workbook();
+    await wb.xlsx.load(raw.buffer);
+    const ws=wb.worksheets[0];
+    for(let r=3;r<=Math.max(ws.rowCount,3);r++){for(let c=1;c<=7;c++)ws.getCell(r,c).value=null;}
+    records.forEach((item,i)=>{
+      const row=ws.getRow(i+3);
+      [item.acta,item.calle,item.altura_domicilio,item.referencia,item.especie,item.altura_arbol,item.dap].forEach((v,j)=>row.getCell(j+1).value=v||'');
+      row.commit();
+    });
+    return new Blob([await wb.xlsx.writeBuffer()],{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'});
+  }
   const wb=new ExcelJS.Workbook();
   wb.creator='Arbolado – Comuna 4';
   wb.subject='Registro de actas';
