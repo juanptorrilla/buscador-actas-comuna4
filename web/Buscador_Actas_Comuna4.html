@@ -84,10 +84,13 @@ function bridgeCall(action,payload){
 window.addEventListener('message',event=>{
   const data=event.data||{};
   if(data.type==='ACTAS_BRIDGE_READY'){
-    const host=String(event.origin||'');
-    if(host!=='https://script.google.com'&&host.indexOf('googleusercontent.com')===-1)return;
+    // La URL del iframe es fija y de confianza. Apps Script puede redirigir
+    // el documento a googleusercontent.com u otro origen de Google según el
+    // WebView; validar la ventana exacta evita descartar un READY legítimo.
+    if(!bridgeFrame||event.source!==bridgeFrame.contentWindow)return;
     bridgeWindow=event.source;
     bridgeReady=true;
+    if(bridgePingTimer){clearInterval(bridgePingTimer);bridgePingTimer=null;}
     say('authStatus','Servidor disponible. Ingresá tu clave y presioná “Conectar con Google Drive”.');
     return;
   }
