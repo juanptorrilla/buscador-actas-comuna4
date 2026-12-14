@@ -66,9 +66,11 @@ function setupBridge(){
   // Mantener el marco dentro del viewport: algunos WebView móviles suspenden
   // los iframes ubicados muy lejos de la pantalla.
   bridgeFrame.style.cssText='position:fixed;width:1px;height:1px;left:0;top:0;opacity:0;pointer-events:none;border:0;';
-  bridgeFrame.onload=startBridgeHandshake;
   bridgeFrame.src=BRIDGE_URL;
   document.body.appendChild(bridgeFrame);
+  // Iniciar el sondeo inmediatamente: algunos WebView móviles no disparan
+  // onload de forma confiable para redirecciones de Google Apps Script.
+  startBridgeHandshake();
 }
 function bridgeCall(action,payload){
   return new Promise((resolve,reject)=>{
