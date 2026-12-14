@@ -71,47 +71,59 @@ function listarPdf_(terms) {
   if (!terms.length) throw new Error('Ingresá al menos un número de acta o domicilio.');
   if (terms.length > 100) throw new Error('Se permiten hasta 100 criterios por búsqueda.');
 
-  // Buscar cada criterio por separado. Para domicilios, Drive debe encontrar
-  // todos los términos del criterio dentro del contenido del PDF.
+  // DriveApp.searchFiles consulta el Drive completo de la cuenta que ejecuta
+  // la aplicación web: no se limita a la carpeta de la planilla ni a una carpeta
+  // determinada. Se combinan búsqueda por contenido y por nombre del archivo.
   const found = {};
+  const addFiles = function(iterator) {
+    while (iterator.hasNext()) {
+      const file = iterator.next();
+      if (file.getMimeType() !== MimeType.PDF || file.isTrashed()) continue;
+      const id = file.getId();
+      const modified = file.getLastUpdated().getTime();
+      if (!found[id] || modified > found[id].modified) {
+        found[id] = {
+          id: id,
+          name: file.getName(),
+          url: file.getUrl(),
+          mimeType: file.getMimeType(),
+          modified: modified
+        };
+      }
+    }
+  };
+
   terms.forEach(function(term) {
-    const tokens = term
-      .normalize('NFD').replace(/[\\u0300-\\u036f]/g, '')
+    const tokens = term.normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
       .toUpperCase()
       .match(/[A-Z0-9]+/g) || [];
     if (!tokens.length) return;
 
-    const clauses = tokens.map(function(token) {
+    // Búsqueda de contenido: todos los términos deben estar indexados en el PDF.
+    const contentClauses = tokens.map(function(token) {
       return "fullText contains '" + token + "'";
     });
     const contentQuery = "mimeType = 'application/pdf' and trashed = false and (" +
-      clauses.join(' and ') + ")";
-    const contentFiles = DriveApp.searchFiles(contentQuery);
-    while (contentFiles.hasNext()) {
-      const file = contentFiles.next();
-      found[file.getId()] = file;
-    }
+      contentClauses.join(' and ') + ")";
+    addFiles(DriveApp.searchFiles(contentQuery));
 
-    // También buscar por el último término en el nombre del archivo,
-    // donde habitualmente figura el número de acta.
-    const titleToken = tokens[tokens.length - 1];
-    const titleQuery = "mimeType = 'application/pdf' and trashed = false and title contains '" +
-      titleToken + "'";
-    const titleFiles = DriveApp.searchFiles(titleQuery);
-    while (titleFiles.hasNext()) {
-      const file = titleFiles.next();
-      found[file.getId()] = file;
-    }
+    // Búsqueda por nombre: cada palabra del criterio se consulta por separado.
+    // El navegador confirma luego que el domicilio o número realmente coincida.
+    tokens.forEach(function(token) {
+      if (token.length < 2) return;
+      const nameQuery = "mimeType = 'application/pdf' and trashed = false and title contains '" +
+        token + "'";
+      addFiles(DriveApp.searchFiles(nameQuery));
+    });
   });
 
+  // Primero los archivos modificados más recientemente. Así, si hay varias
+  // copias de una misma acta, el navegador conserva la última y registra las demás.
   return Object.keys(found).map(function(id) {
-    const file = found[id];
-    return {
-      id: file.getId(),
-      name: file.getName(),
-      url: file.getUrl(),
-      mimeType: file.getMimeType()
-    };
+    return found[id];
+  }).sort(function(a, b) {
+    return b.modified - a.modified;
   });
 }
 
