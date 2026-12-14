@@ -11,7 +11,7 @@
 <script src="https://cdn.jsdelivr.net/npm/exceljs@4.4.0/dist/exceljs.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/pdf-lib@1.17.1/dist/pdf-lib.min.js"></script>
 </head><body><main class="wrap">
-<header class="head"><h1>BUSCADOR DE ACTAS – COMUNA 4</h1><p>Buscar todas las actas digitales de Google Drive, completar la planilla y consolidar los PDF.</p></header>
+<header class="head"><h1>BUSCADOR DE ACTAS – COMUNA 4</h1><p>Buscar actas digitales en Google Drive, completar la planilla y consolidar los PDF.</p></header>
 <section class="panel"><h2>1. Conexión con Google Drive</h2><p class="hint">La conexión se realiza mediante el servidor privado de Google Apps Script. No necesitás configurar OAuth ni compartir tu contraseña de Google.</p>
 <div id="desktopTemplateBox" class="hidden">
 <label class="field" for="templateFile">Plantilla Excel original (solo PC)</label>
@@ -23,9 +23,10 @@
 <label class="field" for="accessKey">Clave de acceso</label><input id="accessKey" type="password" placeholder="Ingresá la clave configurada en Apps Script" autocomplete="current-password">
 <div class="row" style="margin-top:12px"><button id="saveKey" class="secondary">Guardar clave en este navegador</button><button id="connect">Conectar con Google Drive</button></div>
 <p class="small">La clave se guarda únicamente en este navegador. No la compartas ni la publiques en GitHub.</p><div id="authStatus" class="status">Iniciando conexión con el servidor…</div></section>
-<section class="panel"><h2>2. Procesar todas las actas</h2><p class="hint">La aplicación buscará automáticamente todos los archivos PDF de la cuenta Google Drive extraccionesc4@gmail.com. No hace falta ingresar números de acta ni domicilios.</p>
+<section class="panel"><h2>2. Buscar actas</h2><p class="hint">Ingresá un criterio por línea: número de acta o domicilio. Podés combinar ambos. La búsqueda se realiza sobre el nombre y el texto indexado de los PDF de Drive.</p>
+<label class="field" for="terms">Números de acta y/o domicilios</label><textarea id="terms" placeholder="8297&#10;AZARA 1537&#10;CAYASTA 3350"></textarea>
 <div class="row" style="margin-top:12px"><button id="search" disabled>Buscar, generar archivos y descargar</button><button id="clear" class="secondary">Limpiar</button></div><div id="runStatus" class="status">Esperando conexión con Google Drive.</div></section>
-<section class="panel"><h2>Qué genera</h2><ul class="hint"><li>Una planilla Excel con los datos extraídos de todas las actas encontradas.</li><li>Un PDF consolidado, ordenado por número de acta ascendente.</li><li>Un archivo de advertencias para revisar inconsistencias y campos no identificados.</li><li>Los tres resultados se descargan en el dispositivo desde el que uses la aplicación.</li></ul><p class="small">Los PDF originales no se modifican. Los datos extraídos deben revisarse antes de utilizarlos como registro definitivo.</p></section>
+<section class="panel"><h2>Qué genera</h2><ul class="hint"><li>Una copia de la plantilla Excel original, sin modificar la plantilla.</li><li>Un PDF consolidado, ordenado por número de acta ascendente.</li><li>Un archivo de advertencias para revisar inconsistencias y campos no identificados.</li><li>Los tres resultados se descargan directamente en tu computadora, en la carpeta de descargas del navegador.</li></ul><p class="small">Los PDF originales no se modifican. Los datos extraídos deben revisarse antes de utilizarlos como registro definitivo.</p></section>
 <div class="foot">Arbolado – Comuna 4 · Archivo único HTML · Comuna 4</div></main><script>
 'use strict';
 const SHEET_ID='1QfUU7ybYMtGfczeKFf40-Aw_Lx-g-8Y3';
@@ -116,7 +117,7 @@ $('connect').onclick=async()=>{
   finally{$('connect').disabled=false;}
 };
 $('accessKey').addEventListener('keydown',e=>{if(e.key==='Enter')$('connect').click();});
-$('clear').onclick=()=>{say('runStatus','Listo para procesar nuevamente todas las actas de Drive.');};
+$('clear').onclick=()=>{$('terms').value='';say('runStatus','Búsqueda limpiada.');};
 function parsePdfText(full,filename){
   const pages=full.pages||[],whole=pages.join('\n'),warnings=[];
   let fm=filename.match(/(?:ACTA\s*)?(\d{4,})/i),fileNo=fm?fm[1]:'';
@@ -277,11 +278,12 @@ function wait(ms){return new Promise(resolve=>setTimeout(resolve,ms));}
 async function run(){
   if(busy)return;
   if(!connected){say('runStatus','Primero conectate con Google Drive.');return;}
-  const terms=[];
+  const terms=$('terms').value.split(/\r?\n/).map(clean).filter(Boolean);
+  if(!terms.length){say('runStatus','Ingresá al menos un número de acta o domicilio.');return;}
   setBusy(true);
   try{
     say('runStatus','Buscando PDF en Google Drive…');
-    const found=await bridgeCall('listPdfs',{terms:[]});
+    const found=await bridgeCall('listPdfs',{terms:terms});
     if(!found.length){say('runStatus','No se encontraron PDF coincidentes en Google Drive.');return;}
     say('runStatus',found.length+' PDF coincidentes. Descargando y leyendo…');
     const records=[],originals=[],seenDriveIds=new Set(),seenActas=new Map(),duplicateNotes=[];
@@ -291,7 +293,7 @@ async function run(){
       say('runStatus','Leyendo PDF '+(i+1)+'/'+found.length+': '+found[i].name);
       const file=await bridgeCall('getPdf',{id:found[i].id});if(!file||typeof file!=='object')throw new Error('Google Drive devolvió una respuesta vacía al descargar '+found[i].name+'.');const bytes=base64ToBytes(file.base64,file.name||found[i].name,file.mimeType);
       const rec=await extractPdf(bytes,file.name);
-      if(terms.length&&!matchesTerm(rec,file.name,terms))continue;
+      if(!matchesTerm(rec,file.name,terms))continue;
       rec.drive_id=file.id;
       const key=actaKey(rec.acta);
       if(key&&seenActas.has(key)){duplicateNotes.push('Acta '+rec.acta+': se omitió el archivo duplicado "'+rec.filename+'". Se conservó "'+seenActas.get(key)+'".');continue;}
