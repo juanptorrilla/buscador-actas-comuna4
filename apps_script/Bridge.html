@@ -20,7 +20,7 @@
   }
 
   function reply(targetOrigin, id, ok, value) {
-    window.top.postMessage({
+    window.parent.postMessage({
       type: 'ACTAS_BRIDGE_RESULT',
       id: id,
       ok: ok,
@@ -31,7 +31,7 @@
   window.addEventListener('message', function (event) {
     // Solo se procesa una llamada proveniente de la ventana principal
     // y desde un origen expresamente autorizado.
-    if (event.source !== window.top || !isAllowedOrigin(event.origin)) return;
+    if (event.source !== window.parent || !isAllowedOrigin(event.origin)) return;
 
     var message = event.data || {};
     if (message.type !== 'ACTAS_BRIDGE_CALL' || !message.id || !message.action) return;
@@ -50,7 +50,7 @@
 
   // El HTML principal valida que el mensaje provenga de este iframe
   // y que su origen sea el dominio de Google Apps Script.
-  window.top.postMessage({ type: 'ACTAS_BRIDGE_READY' }, '*');
+  window.parent.postMessage({ type: 'ACTAS_BRIDGE_READY' }, '*');
 })();
 </script>
 </body>
