@@ -85,7 +85,7 @@ function parsePdfText(full,filename){
   const first=pages[0]||'';let street='',number='';
   let m=first.match(/Calle\s*:\s*(.*?)\s+N[°º]?\s*(.*?)\s*(?:Arbol Seco|Árbol Seco|Arbol Semi|Árbol Semi|$)/is);
   if(m){street=literal(m[1]);number=clean(m[2]);}
-  if(!street){const second=pages[1]||whole;m=second.match(/CALLE\s*:\s*(.*?)\s+(\d{1,5}[^\n]*)/i);if(m){street=clean(m[1]);number=clean(m[2]);}}
+  if(!street){const second=pages[1]||whole;m=second.match(/CALLE\s*:\s*(.*?)\s+(\d{1,5}[^\n]*)/i);if(m){street=literal(m[1]);number=clean(m[2]);}}
   number=number.split(/\s+(?:Arbol|Árbol)\s+(?:Seco|Semi)/i)[0];
   number=clean(number).replace(/\s+[xX]$/,'').replace(/\s*\(?exacto\)?$/i,'').trim();
   let reference='';m=number.match(/\s+((?:\d+[+-]|[+-]\d+|FTE|EJ\.?|FDO\.?|PB|UF|LOCAL|ESQ\.?)(?:\s+(?:FTE|EJ\.?|FDO\.?|PB|UF|LOCAL|ESQ\.?))*)$/i);
