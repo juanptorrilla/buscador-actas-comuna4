@@ -36,10 +36,17 @@
     if (!isHostWindow(event.source) || !isAllowedOrigin(event.origin)) return;
 
     var message = event.data || {};
-    if (message.type !== 'ACTAS_BRIDGE_CALL' || !message.id || !message.action) return;
-
     var caller = event.source;
     var callerOrigin = event.origin;
+
+    // Handshake iniciado por la aplicación: evita perder el aviso READY
+    // durante redirecciones o cargas lentas de Google Apps Script en móviles.
+    if (message.type === 'ACTAS_BRIDGE_PING') {
+      caller.postMessage({ type: 'ACTAS_BRIDGE_READY' }, callerOrigin);
+      return;
+    }
+
+    if (message.type !== 'ACTAS_BRIDGE_CALL' || !message.id || !message.action) return;
 
     google.script.run
       .withSuccessHandler(function (result) {
