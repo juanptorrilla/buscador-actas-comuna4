@@ -13,20 +13,14 @@
 </head><body><main class="wrap">
 <header class="head"><h1>BUSCADOR DE ACTAS – COMUNA 4</h1><p>Buscar actas digitales en Google Drive, completar la planilla y consolidar los PDF.</p></header>
 <section class="panel"><h2>1. Conexión con Google Drive</h2><p class="hint">La conexión se realiza mediante el servidor privado de Google Apps Script. No necesitás configurar OAuth ni compartir tu contraseña de Google.</p>
-<div id="desktopTemplateBox" class="hidden">
-<label class="field" for="templateFile">Plantilla Excel original (solo PC)</label>
-<input id="templateFile" type="file" accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet">
-<p class="small">En una computadora podés seleccionar el archivo RS (cuadro en blanco).xlsx para conservar su formato original. Si no lo seleccionás, se usará la planilla incorporada.</p>
-<p class="small" id="templateSaved"></p>
-</div>
-<p class="hint" id="templateModeHint">En celulares se utiliza automáticamente la planilla incorporada, sin buscar ni pedir archivos.</p>
+<p class="hint" id="templateModeHint">La planilla Excel está incorporada en el programa. Se utiliza automáticamente tanto en PC como en celulares; no necesitás seleccionar ni cargar ningún archivo.</p>
 <label class="field" for="accessKey">Clave de acceso</label><input id="accessKey" type="password" placeholder="Ingresá la clave configurada en Apps Script" autocomplete="current-password">
 <div class="row" style="margin-top:12px"><button id="saveKey" class="secondary">Guardar clave en este navegador</button><button id="connect">Conectar con Google Drive</button></div>
 <p class="small">La clave se guarda únicamente en este navegador. No la compartas ni la publiques en GitHub.</p><div id="authStatus" class="status">Iniciando conexión con el servidor…</div></section>
 <section class="panel"><h2>2. Buscar actas</h2><p class="hint">Ingresá un criterio por línea: número de acta o domicilio. Podés combinar ambos. La búsqueda se realiza sobre el nombre y el texto indexado de los PDF de Drive.</p>
 <label class="field" for="terms">Números de acta y/o domicilios</label><textarea id="terms" placeholder="8297&#10;AZARA 1537&#10;CAYASTA 3350"></textarea>
 <div class="row" style="margin-top:12px"><button id="search" disabled>Buscar, generar archivos y descargar</button><button id="clear" class="secondary">Limpiar</button></div><div id="runStatus" class="status">Esperando conexión con Google Drive.</div></section>
-<section class="panel"><h2>Qué genera</h2><ul class="hint"><li>Una copia de la plantilla Excel original, sin modificar la plantilla.</li><li>Un PDF consolidado, ordenado por número de acta ascendente.</li><li>Un archivo de advertencias para revisar inconsistencias y campos no identificados.</li><li>Los tres resultados se descargan directamente en tu computadora, en la carpeta de descargas del navegador.</li></ul><p class="small">Los PDF originales no se modifican. Los datos extraídos deben revisarse antes de utilizarlos como registro definitivo.</p></section>
+<section class="panel"><h2>Qué genera</h2><ul class="hint"><li>Una planilla Excel propia del buscador, con las columnas ACTA, CALLE, ALTURA, REFERENCIA, ESPECIE, ALTURA y DAP.</li><li>Un PDF consolidado, ordenado por número de acta ascendente.</li><li>Un archivo de advertencias para revisar inconsistencias y campos no identificados.</li><li>Los tres resultados se descargan directamente en tu computadora, en la carpeta de descargas del navegador.</li></ul><p class="small">Los PDF originales no se modifican. Los datos extraídos deben revisarse antes de utilizarlos como registro definitivo.</p></section>
 <div class="foot">Arbolado – Comuna 4 · Archivo único HTML · Comuna 4</div></main><script>
 'use strict';
 const SHEET_ID='1QfUU7ybYMtGfczeKFf40-Aw_Lx-g-8Y3';
@@ -79,22 +73,8 @@ window.addEventListener('message',event=>{
   clearTimeout(item.timer);pending.delete(data.id);
   if(data.ok)item.resolve(data.value);else item.reject(new Error(data.value&&data.value.message?data.value.message:'Error del servidor de Google Apps Script.'));
 });
-// En PC se ofrece seleccionar la plantilla original; en celulares se usa la planilla incorporada.
-const isMobileDevice=()=>/Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent)||((navigator.maxTouchPoints||0)>1&&window.matchMedia('(max-width: 900px)').matches);
-const mobileMode=isMobileDevice();
-if(!mobileMode){
-  $('desktopTemplateBox').classList.remove('hidden');
-  if(localStorage.getItem('actas_template_b64'))$('templateSaved').textContent='Plantilla original guardada en esta computadora.';
-  $('templateFile').addEventListener('change',async e=>{
-    const f=e.target.files&&e.target.files[0];if(!f)return;
-    try{
-      const buf=await f.arrayBuffer();let bin='';const bytes=new Uint8Array(buf);
-      for(let i=0;i<bytes.length;i+=0x8000)bin+=String.fromCharCode(...bytes.subarray(i,i+0x8000));
-      localStorage.setItem('actas_template_b64',btoa(bin));
-      $('templateSaved').textContent='Plantilla original cargada y guardada en esta computadora.';
-    }catch(err){say('authStatus','No se pudo guardar la plantilla: '+err.message);}
-  });
-}
+// En todos los dispositivos se utiliza la planilla propia incorporada en el código.
+const mobileMode=true;
 $('accessKey').value=localStorage.getItem('actas_access_key')||'';
 $('saveKey').onclick=()=>{
   const key=$('accessKey').value.trim();
