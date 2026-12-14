@@ -71,10 +71,8 @@ function listarPdf_(terms) {
   if (!terms.length) throw new Error('Ingresá al menos un número de acta o domicilio.');
   if (terms.length > 100) throw new Error('Se permiten hasta 100 criterios por búsqueda.');
 
-  // Buscar cada criterio por separado evita que una consulta OR extensa
-  // deje afuera coincidencias del contenido indexado de los PDF.
-  // Para domicilios, exigir que estén presentes todos los términos evita
-  // depender de que Drive indexe la dirección como una frase idéntica.
+  // Buscar cada criterio por separado. Para domicilios, Drive debe encontrar
+  // todos los términos del criterio dentro del contenido del PDF.
   const found = {};
   terms.forEach(function(term) {
     const tokens = term
@@ -84,8 +82,7 @@ function listarPdf_(terms) {
     if (!tokens.length) return;
 
     const clauses = tokens.map(function(token) {
-      const safe = token.replace(/\\\\/g, '\\\\\\\').replace(/'/g, "\\\\'");
-      return "fullText contains '" + safe + "'";
+      return "fullText contains '" + token + "'";
     });
     const contentQuery = "mimeType = 'application/pdf' and trashed = false and (" +
       clauses.join(' and ') + ")";
@@ -95,12 +92,11 @@ function listarPdf_(terms) {
       found[file.getId()] = file;
     }
 
-    // También revisar el nombre del archivo usando el primer término,
-    // útil cuando el número de acta está incluido en el nombre.
+    // También buscar por el último término en el nombre del archivo,
+    // donde habitualmente figura el número de acta.
     const titleToken = tokens[tokens.length - 1];
-    const safeTitle = titleToken.replace(/\\\\/g, '\\\\\\\').replace(/'/g, "\\\\'");
     const titleQuery = "mimeType = 'application/pdf' and trashed = false and title contains '" +
-      safeTitle + "'";
+      titleToken + "'";
     const titleFiles = DriveApp.searchFiles(titleQuery);
     while (titleFiles.hasNext()) {
       const file = titleFiles.next();
