@@ -61,7 +61,11 @@ window.addEventListener('message',event=>{
     } catch (e) {
       trustedAppsScriptOrigin=false;
     }
-    if(!directFrame&&!trustedAppsScriptOrigin)return;
+    // HtmlService puede entregar Bridge.html dentro de un marco sandbox con origen opaco "null".
+    // READY solo anuncia disponibilidad; las respuestas posteriores siguen ligadas
+    // estrictamente al mismo event.source antes de aceptar resultados.
+    const opaqueSandboxReady = event.origin === 'null' && !!bridgeFrame && event.source !== window;
+    if(!directFrame&&!trustedAppsScriptOrigin&&!opaqueSandboxReady)return;
     if(event.source===window)return;
     bridgeWindow=event.source;
     bridgeReady=true;
