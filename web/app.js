@@ -91,7 +91,7 @@ function parsePdfText(full,filename){
   const pages=full.pages||[],whole=pages.join('\n'),warnings=[];
   let fm=filename.match(/(?:ACTA\s*)?(\d{4,})/i),fileNo=fm?fm[1]:'';
   // El número se toma del campo del documento, no del nombre del archivo.
-  let rm=whole.match(/INFORME\\s*N[°º.]?\\s*[:\\-]?\\s*(\\d[\\d./-]*)/i);
+  let rm=whole.match(/INFORME\s*N[°º.]?\s*[:\-]?\s*(\d[\d./-]*)/i);
   const reportNo=rm?literal(rm[1]):'';
   if(fileNo&&reportNo&&fileNo!==reportNo)warnings.push('Número distinto: nombre del archivo '+fileNo+'; informe dentro del PDF '+reportNo+'.');
   if(!reportNo)warnings.push('No se pudo identificar el número de acta dentro del documento; se dejó vacío y no se utilizó el nombre del archivo.');
@@ -103,7 +103,7 @@ function parsePdfText(full,filename){
   if(!street){const second=pages[1]||whole;m=second.match(/CALLE\s*:\s*(.*?)\s+(\d{1,5}[^\n]*)/i);if(m){street=literal(m[1]);number=clean(m[2]);}}
   number=number.split(/\s+(?:Arbol|Árbol)\s+(?:Seco|Semi)/i)[0];
   number=clean(number).replace(/\s+[xX]$/,'').replace(/\s*\(?exacto\)?$/i,'').trim();
-  let reference='';m=number.match(/\\s+((?:\\d+[+-]|[+-]\\d+|LA|LD|FTE|EJ\\.?|FDO\\.?|PB|UF|LOCAL|ESQ\\.?)(?:\\s+(?:LA|LD|FTE|EJ\\.?|FDO\\.?|PB|UF|LOCAL|ESQ\\.?))*)$/i);\n  if(m){reference=clean(m[1]);number=clean(number.slice(0,m.index));}
+  let reference='';m=number.match(/\s+((?:\d+[+-]|[+-]\d+|LA|LD|FTE|EJ\.?|FDO\.?|PB|UF|LOCAL|ESQ\.?)(?:\s+(?:LA|LD|FTE|EJ\.?|FDO\.?|PB|UF|LOCAL|ESQ\.?))*)$/i);\n  if(m){reference=clean(m[1]);number=clean(number.slice(0,m.index));}
   let species='';m=first.match(/Especie\s+bot[aá]nica\s*:\s*(.*?)(?:\n|$)/i);if(m)species=literal(m[1]);
   let height='',dap='';m=first.match(/Altura\s+aprox\.\s*\(m\)\s*:\s*([\d.,]+).*?DAP\s*\(cm\)\s*:\s*([\d.,]+)/is);if(m){height=clean(m[1]);dap=clean(m[2]);}
   let notice='';m=first.match(/Aviso\s*:\s*([^\n]*)/i);if(m)notice=clean(m[1]);
