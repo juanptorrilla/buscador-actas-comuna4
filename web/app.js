@@ -88,8 +88,13 @@ $('connect').onclick=async()=>{
   $('connect').disabled=true;say('authStatus','Verificando conexión con Google Drive…');
   try{
     const status=await bridgeCall('status',{});
+    const driveAccount=String(status.effectiveUser||'').trim().toLowerCase();
+    if(driveAccount!=='extraccionesc4@gmail.com'){
+      throw new Error('El servidor no está ejecutándose como EXTRACCIONESC4@gmail.com. Cuenta detectada: '+(status.effectiveUser||'no identificada')+'.');
+    }
     connected=!!status.connected;
-    say('authStatus','Conectado correctamente con Google Drive. Carpeta de destino: '+status.folderName+'.');
+    if(!connected)throw new Error('El servidor respondió, pero no confirmó acceso a Google Drive.');
+    say('authStatus','Conectado correctamente a Google Drive como '+status.effectiveUser+'. Carpeta de destino: '+status.folderName+'.');
     $('search').disabled=false;
   }catch(err){connected=false;$('search').disabled=true;say('authStatus','No se pudo conectar: '+err.message);}
   finally{$('connect').disabled=false;}
