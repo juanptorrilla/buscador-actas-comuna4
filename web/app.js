@@ -50,9 +50,17 @@ window.addEventListener('message',event=>{
     // contentWindow exterior. Se acepta el marco directo o un origen oficial
     // de Apps Script, manteniendo la comunicación ligada al mensaje READY.
     const directFrame=!!bridgeFrame&&event.source===bridgeFrame.contentWindow;
-    const trustedAppsScriptOrigin=
-      event.origin==='https://script.google.com' ||
-      event.origin==='https://script.googleusercontent.com';
+    let trustedAppsScriptOrigin=false;
+    try {
+      const originUrl=new URL(event.origin);
+      trustedAppsScriptOrigin=
+        originUrl.protocol==='https:' &&
+        (originUrl.hostname==='script.google.com' ||
+         originUrl.hostname==='script.googleusercontent.com' ||
+         originUrl.hostname.endsWith('.script.googleusercontent.com'));
+    } catch (e) {
+      trustedAppsScriptOrigin=false;
+    }
     if(!directFrame&&!trustedAppsScriptOrigin)return;
     if(event.source===window)return;
     bridgeWindow=event.source;
