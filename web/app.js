@@ -45,7 +45,16 @@ function bridgeCall(action,payload){
 window.addEventListener('message',event=>{
   const data=event.data||{};
   if(data.type==='ACTAS_BRIDGE_READY'){
-    if(!bridgeFrame||event.source!==bridgeFrame.contentWindow)return;
+    // Apps Script puede mostrar Bridge.html dentro de un marco intermedio.
+    // En ese caso, el aviso llega desde el marco interno y no desde el
+    // contentWindow exterior. Se acepta el marco directo o un origen oficial
+    // de Apps Script, manteniendo la comunicación ligada al mensaje READY.
+    const directFrame=!!bridgeFrame&&event.source===bridgeFrame.contentWindow;
+    const trustedAppsScriptOrigin=
+      event.origin==='https://script.google.com' ||
+      event.origin==='https://script.googleusercontent.com';
+    if(!directFrame&&!trustedAppsScriptOrigin)return;
+    if(event.source===window)return;
     bridgeWindow=event.source;
     bridgeReady=true;
     if(bridgePingTimer){clearInterval(bridgePingTimer);bridgePingTimer=null;}
@@ -103,7 +112,8 @@ function parsePdfText(full,filename){
   if(!street){const second=pages[1]||whole;m=second.match(/CALLE\s*:\s*(.*?)\s+(\d{1,5}[^\n]*)/i);if(m){street=literal(m[1]);number=clean(m[2]);}}
   number=number.split(/\s+(?:Arbol|Árbol)\s+(?:Seco|Semi)/i)[0];
   number=clean(number).replace(/\s+[xX]$/,'').replace(/\s*\(?exacto\)?$/i,'').trim();
-  let reference='';m=number.match(/\s+((?:\d+[+-]|[+-]\d+|LA|LD|FTE|EJ\.?|FDO\.?|PB|UF|LOCAL|ESQ\.?)(?:\s+(?:LA|LD|FTE|EJ\.?|FDO\.?|PB|UF|LOCAL|ESQ\.?))*)$/i);\n  if(m){reference=clean(m[1]);number=clean(number.slice(0,m.index));}
+  let reference='';m=number.match(/\s+((?:\d+[+-]|[+-]\d+|LA|LD|FTE|EJ\.?|FDO\.?|PB|UF|LOCAL|ESQ\.?)(?:\s+(?:LA|LD|FTE|EJ\.?|FDO\.?|PB|UF|LOCAL|ESQ\.?))*)$/i);
+  if(m){reference=clean(m[1]);number=clean(number.slice(0,m.index));}
   let species='';m=first.match(/Especie\s+bot[aá]nica\s*:\s*(.*?)(?:\n|$)/i);if(m)species=literal(m[1]);
   let height='',dap='';m=first.match(/Altura\s+aprox\.\s*\(m\)\s*:\s*([\d.,]+).*?DAP\s*\(cm\)\s*:\s*([\d.,]+)/is);if(m){height=clean(m[1]);dap=clean(m[2]);}
   let notice='';m=first.match(/Aviso\s*:\s*([^\n]*)/i);if(m)notice=clean(m[1]);
