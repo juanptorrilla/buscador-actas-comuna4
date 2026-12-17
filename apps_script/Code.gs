@@ -4,6 +4,7 @@
  */
 const ACTAS_SHEET_ID = '1QfUU7ybYMtGfczeKFf40-Aw_Lx-g-8Y3';
 const ACTAS_ALLOWED_ORIGIN = 'https://juanptorrilla.github.io';
+const ACTAS_ACCOUNT_EMAIL = 'extraccionesc4@gmail.com';
 
 /** Sirve el puente que comunica GitHub Pages con google.script.run. */
 function doGet() {
@@ -31,6 +32,7 @@ function configurarClaveAcceso() {
 /** Único punto de entrada desde la aplicación web. */
 function dispatch(action, payload) {
   payload = payload || {};
+  validarCuentaActas_();
   validarClave_(payload.key);
   switch (action) {
     case 'status':
@@ -46,6 +48,26 @@ function dispatch(action, payload) {
   }
 }
 
+function validarCuentaActas_() {
+  const effectiveEmail = String(Session.getEffectiveUser().getEmail() || '').trim().toLowerCase();
+  if (effectiveEmail !== ACTAS_ACCOUNT_EMAIL) {
+    throw new Error('Acceso bloqueado: el Buscador de Actas debe ejecutarse exclusivamente desde ' + ACTAS_ACCOUNT_EMAIL + '.');
+  }
+  const sheet = DriveApp.getFileById(ACTAS_SHEET_ID);
+  const owner = sheet.getOwner();
+  const ownerEmail = owner ? String(owner.getEmail() || '').trim().toLowerCase() : '';
+  if (ownerEmail !== ACTAS_ACCOUNT_EMAIL) {
+    throw new Error('La planilla de referencia no pertenece a ' + ACTAS_ACCOUNT_EMAIL + '. Se bloqueó la conexión para evitar mezclar cuentas.');
+  }
+  return { effectiveUser: effectiveEmail, driveOwner: ownerEmail };
+}
+
+function validarPropietarioPdf_(file) {
+  const owner = file.getOwner();
+  const ownerEmail = owner ? String(owner.getEmail() || '').trim().toLowerCase() : '';
+  return ownerEmail === ACTAS_ACCOUNT_EMAIL;
+}
+
 function validarClave_(key) {
   const expected = PropertiesService.getScriptProperties().getProperty('ACTAS_ACCESS_KEY');
   if (!expected) throw new Error('Falta configurar la clave de acceso en Apps Script.');
@@ -57,11 +79,14 @@ function obtenerEstado_() {
   const parents = file.getParents();
   if (!parents.hasNext()) throw new Error('La planilla de referencia no tiene una carpeta de Drive asociada.');
   const folder = parents.next();
+  const account = validarCuentaActas_();
   return {
     connected: true,
+    account: ACTAS_ACCOUNT_EMAIL,
     spreadsheetName: file.getName(),
     folderName: folder.getName(),
-    effectiveUser: Session.getEffectiveUser().getEmail() || ''
+    effectiveUser: account.effectiveUser,
+    driveOwner: account.driveOwner
   };
 }
 
@@ -78,7 +103,7 @@ function listarPdf_(terms) {
   const addFiles = function(iterator) {
     while (iterator.hasNext()) {
       const file = iterator.next();
-      if (file.getMimeType() !== MimeType.PDF || file.isTrashed()) continue;
+      if (file.getMimeType() !== MimeType.PDF || file.isTrashed() || !validarPropietarioPdf_(file)) continue;
       const id = file.getId();
       const modified = file.getLastUpdated().getTime();
       if (!found[id] || modified > found[id].modified) {
@@ -136,6 +161,7 @@ function obtenerPdf_(id) {
   if (!id || typeof id !== 'string') throw new Error('Identificador de PDF inválido.');
   const file = DriveApp.getFileById(id);
   if (file.getMimeType() !== MimeType.PDF) throw new Error('El archivo solicitado no es un PDF.');
+  if (!validarPropietarioPdf_(file)) throw new Error('Acceso bloqueado: el PDF no pertenece al Drive de ' + ACTAS_ACCOUNT_EMAIL + '.');
   const blob = file.getBlob();
   const bytes = blob.getBytes();
   if (bytes.length > 18 * 1024 * 1024) {
