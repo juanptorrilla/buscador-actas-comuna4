@@ -209,6 +209,38 @@ function downloadBlob(name,blob){
   link.remove();
   setTimeout(()=>URL.revokeObjectURL(url),60000);
 }
+
+const nativeSavePending=new Map();
+function blobToBase64(blob){
+  return new Promise((resolve,reject)=>{
+    const reader=new FileReader();
+    reader.onload=()=>{const value=String(reader.result||''),comma=value.indexOf(',');if(comma<0)reject(new Error('No se pudo preparar el archivo para guardarlo.'));else resolve(value.slice(comma+1));};
+    reader.onerror=()=>reject(new Error('No se pudo leer el archivo generado.'));
+    reader.readAsDataURL(blob);
+  });
+}
+window.addEventListener('message',event=>{
+  if(event.source!==window.parent)return;
+  const data=event.data||{};
+  if(data.type!=='C4_ACTAS_SAVE_RESULT'||!data.requestId)return;
+  const item=nativeSavePending.get(data.requestId);
+  if(!item)return;
+  clearTimeout(item.timer);nativeSavePending.delete(data.requestId);
+  if(data.ok)item.resolve(data.folder||'Descargas/Comuna 4 - Actas');
+  else item.reject(new Error(data.error||'Android no pudo guardar '+item.name+'.'));
+});
+async function saveGeneratedFile(name,blob){
+  if(window.parent===window){downloadBlob(name,blob);return 'Descargas del navegador';}
+  const mimeType=String(blob.type||'application/octet-stream').split(';')[0];
+  const dataBase64=await blobToBase64(blob);
+  const requestId=(window.crypto&&crypto.randomUUID)?crypto.randomUUID():(Date.now().toString(36)+Math.random().toString(36).slice(2));
+  return new Promise((resolve,reject)=>{
+    const timer=setTimeout(()=>{nativeSavePending.delete(requestId);reject(new Error('La aplicación no confirmó el guardado de '+name+'. Volvé a intentar.'));},90000);
+    nativeSavePending.set(requestId,{resolve,reject,timer,name});
+    window.parent.postMessage({type:'C4_ACTAS_SAVE_FILE',requestId,fileName:name,mimeType,dataBase64},'*');
+  });
+}
+
 function wait(ms){return new Promise(resolve=>setTimeout(resolve,ms));}
 async function run(){
   if(busy)return;
@@ -242,19 +274,22 @@ async function run(){
     for(const g of groups.values())if(g.length>1)g.forEach(x=>x.warnings.push('Hay más de un PDF para el mismo domicilio dentro de esta búsqueda; verificar si corresponde.'));
     const stamp=new Date().toISOString().replace(/[-:T]/g,'').slice(0,14);
     const xblob=await makeExcel(records),pblob=await makeMergedPdf(originals);
+    // Los PDF se procesan en memoria: no se crean copias temporales en el teléfono ni en Drive.
+    originals.length=0;
     let warn='ADVERTENCIAS PARA REVISION MANUAL\n\n';
     if(duplicateNotes.length)warn+='DUPLICADOS OMITIDOS\n'+duplicateNotes.map(x=>' - '+x).join('\n')+'\n\n';
     for(const x of records)if(x.warnings.length)warn+=x.filename+' | ACTA '+(x.acta||'SIN IDENTIFICAR')+'\n'+x.warnings.map(w=>'  - '+w).join('\n')+'\n\n';
     if(warn==='ADVERTENCIAS PARA REVISION MANUAL\n\n')warn+='No se detectaron inconsistencias en los campos controlados.\n';
     const wblob=new Blob([warn],{type:'text/plain;charset=utf-8'});
     const xname='Actas_Comuna4_'+stamp+'.xlsx',pname='Actas_Consolidadas_Comuna4_'+stamp+'.pdf',wname='Advertencias_Comuna4_'+stamp+'.txt';
-    say('runStatus','Se procesaron '+records.length+' actas. Duplicados omitidos: '+duplicateNotes.length+'. Preparando descargas en tu computadora…');
-    downloadBlob(xname,xblob);
-    await wait(700);
-    downloadBlob(pname,pblob);
-    await wait(700);
-    downloadBlob(wname,wblob);
-    say('runStatus','Finalizado. '+records.length+' actas procesadas. Duplicados omitidos: '+duplicateNotes.length+'.\nSe descargaron estos tres archivos en tu computadora:\nExcel: '+xname+'\nPDF consolidado: '+pname+'\nAdvertencias: '+wname+'\nRevisá la carpeta Descargas. Los originales de Drive no fueron modificados.');
+    say('runStatus','Se procesaron '+records.length+' actas. Duplicados omitidos: '+duplicateNotes.length+'. Guardando los archivos generados…');
+    const folder=await saveGeneratedFile(xname,xblob);
+    await wait(350);
+    await saveGeneratedFile(pname,pblob);
+    await wait(350);
+    await saveGeneratedFile(wname,wblob);
+    const destination=window.parent===window?'la carpeta Descargas del navegador':folder;
+    say('runStatus','Finalizado. '+records.length+' actas procesadas. Duplicados omitidos: '+duplicateNotes.length+'.\nExcel: '+xname+'\nPDF consolidado: '+pname+'\nAdvertencias: '+wname+'\nArchivos guardados en '+destination+'. Los PDF originales de Drive no fueron modificados.');
   }catch(e){console.error(e);say('runStatus','No se pudo completar el proceso.\n'+(e&&e.message?e.message:e));}
   finally{setBusy(false);}
 }
