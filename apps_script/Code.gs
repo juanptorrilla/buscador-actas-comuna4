@@ -6,11 +6,39 @@ const ACTAS_SHEET_ID = '1QfUU7ybYMtGfczeKFf40-Aw_Lx-g-8Y3';
 const ACTAS_ALLOWED_ORIGIN = 'https://juanptorrilla.github.io';
 const ACTAS_ACCOUNT_EMAIL = 'extraccionesc4@gmail.com';
 
-/** Sirve el puente que comunica GitHub Pages con google.script.run. */
-function doGet() {
+/** Atiende las consultas JSONP del Buscador alojado en GitHub Pages.
+ * JSONP evita el postMessage entre marcos de Google, que puede ser bloqueado
+ * por el contenedor de seguridad de Apps Script.
+ */
+function doGet(e) {
+  if (e && e.parameter && e.parameter.rpc === '1') {
+    return responderJsonp_(e);
+  }
   return HtmlService.createHtmlOutputFromFile('Bridge')
     .setTitle('Buscador Actas Comuna 4 - conexión')
     .setXFrameOptionsMode(HtmlService.XFrameOptionsMode.ALLOWALL);
+}
+
+function responderJsonp_(e) {
+  var callback = String(e.parameter.callback || '');
+  if (!/^[A-Za-z_$][A-Za-z0-9_$]*$/.test(callback)) {
+    return ContentService.createTextOutput('/* callback inválido */')
+      .setMimeType(ContentService.MimeType.JAVASCRIPT);
+  }
+  var response;
+  try {
+    var action = String(e.parameter.action || '');
+    var payload = e.parameter.payload ? JSON.parse(e.parameter.payload) : {};
+    var value = dispatch(action, payload);
+    response = { ok: true, value: value };
+  } catch (error) {
+    response = {
+      ok: false,
+      error: error && error.message ? error.message : String(error)
+    };
+  }
+  return ContentService.createTextOutput(callback + '(' + JSON.stringify(response) + ');')
+    .setMimeType(ContentService.MimeType.JAVASCRIPT);
 }
 
 /**
