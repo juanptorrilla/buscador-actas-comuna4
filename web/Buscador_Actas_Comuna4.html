@@ -20,7 +20,7 @@
 <section class="panel"><h2>2. Buscar actas</h2><p class="hint">Ingresá un criterio por línea: número de acta o domicilio. Podés combinar ambos. La búsqueda se realiza sobre el nombre y el texto indexado de los PDF de Drive.</p>
 <label class="field" for="terms">Números de acta y/o domicilios</label><textarea id="terms" placeholder="8297&#10;AZARA 1537&#10;CAYASTA 3350"></textarea>
 <div class="row" style="margin-top:12px"><button id="search" disabled>Buscar, generar archivos y descargar</button><button id="clear" class="secondary">Limpiar</button></div><div id="runStatus" class="status">Esperando conexión con Google Drive.</div></section>
-<section class="panel"><h2>Qué genera</h2><ul class="hint"><li>Una planilla Excel propia del buscador, con las columnas ACTA, CALLE, ALTURA, REFERENCIA, ESPECIE, ALTURA y DAP.</li><li>Un PDF consolidado, ordenado por número de acta ascendente.</li><li>Un archivo de advertencias para revisar inconsistencias y campos no identificados.</li><li>Los tres resultados se descargan directamente en tu computadora, en la carpeta de descargas del navegador.</li></ul><p class="small">Los PDF originales no se modifican. Los datos extraídos deben revisarse antes de utilizarlos como registro definitivo.</p></section>
+<section class="panel"><h2>Qué genera</h2><ul class="hint"><li>Una planilla Excel propia del buscador, con las columnas ACTA, CALLE, ALTURA, REFERENCIA, ESPECIE, ALTURA y DAP.</li><li>Un PDF consolidado, ordenado por número de acta ascendente.</li><li>Un archivo de advertencias para revisar inconsistencias y campos no identificados.</li><li>En la aplicación móvil, los tres resultados se guardan en Descargas/Comuna 4 - Actas. En PC, se descargan en la carpeta de descargas del navegador.</li></ul><p class="small">Los PDF originales no se modifican. Los datos extraídos deben revisarse antes de utilizarlos como registro definitivo.</p></section>
 <section class="panel" aria-label="Acerca del Buscador de Actas" style="text-align:center">
 <h2>Acerca de</h2>
 <p style="font-weight:800;color:#174a3a;margin:6px 0">Creado y desarrollado por Juan Pablo Torrilla</p>
@@ -29,7 +29,7 @@
 <div class="foot">Arbolado – Comuna 4 · Archivo único HTML · Comuna 4</div></main><script>
 'use strict';
 const SHEET_ID='1QfUU7ybYMtGfczeKFf40-Aw_Lx-g-8Y3';
-const BRIDGE_URL='https://script.google.com/macros/s/AKfycbx-GsBpin-i0m7orU3UaqlFW8RKwlkFLuTMi11RtDS-ZRfCo9HRiDrN_Lep4NAEY6XK/exec';
+const BRIDGE_URL='https://script.google.com/macros/s/AKfycbxH6Kka83WNtbhOnGxwgMjQix1qgAcKNSVXt3HVC5s6nHc7jV1OubZXtg9xl62ylfkr/exec';
 let busy=false, bridgeReady=false, connected=false, pending=new Map(), bridgeFrame=null, bridgeWindow=null;
 const $=id=>document.getElementById(id);
 const say=(id,msg)=>$(id).textContent=msg;
@@ -281,6 +281,38 @@ function downloadBlob(name,blob){
   link.remove();
   setTimeout(()=>URL.revokeObjectURL(url),60000);
 }
+
+const nativeSavePending=new Map();
+function blobToBase64(blob){
+  return new Promise((resolve,reject)=>{
+    const reader=new FileReader();
+    reader.onload=()=>{const value=String(reader.result||''),comma=value.indexOf(',');if(comma<0)reject(new Error('No se pudo preparar el archivo para guardarlo.'));else resolve(value.slice(comma+1));};
+    reader.onerror=()=>reject(new Error('No se pudo leer el archivo generado.'));
+    reader.readAsDataURL(blob);
+  });
+}
+window.addEventListener('message',event=>{
+  if(event.source!==window.parent)return;
+  const data=event.data||{};
+  if(data.type!=='C4_ACTAS_SAVE_RESULT'||!data.requestId)return;
+  const item=nativeSavePending.get(data.requestId);
+  if(!item)return;
+  clearTimeout(item.timer);nativeSavePending.delete(data.requestId);
+  if(data.ok)item.resolve(data.folder||'Descargas/Comuna 4 - Actas');
+  else item.reject(new Error(data.error||'Android no pudo guardar '+item.name+'.'));
+});
+async function saveGeneratedFile(name,blob){
+  if(window.parent===window){downloadBlob(name,blob);return 'Descargas del navegador';}
+  const mimeType=String(blob.type||'application/octet-stream').split(';')[0];
+  const dataBase64=await blobToBase64(blob);
+  const requestId=(window.crypto&&crypto.randomUUID)?crypto.randomUUID():(Date.now().toString(36)+Math.random().toString(36).slice(2));
+  return new Promise((resolve,reject)=>{
+    const timer=setTimeout(()=>{nativeSavePending.delete(requestId);reject(new Error('La aplicación no confirmó el guardado de '+name+'. Volvé a intentar.'));},90000);
+    nativeSavePending.set(requestId,{resolve,reject,timer,name});
+    window.parent.postMessage({type:'C4_ACTAS_SAVE_FILE',requestId,fileName:name,mimeType,dataBase64},'*');
+  });
+}
+
 function wait(ms){return new Promise(resolve=>setTimeout(resolve,ms));}
 async function run(){
   if(busy)return;
@@ -314,19 +346,22 @@ async function run(){
     for(const g of groups.values())if(g.length>1)g.forEach(x=>x.warnings.push('Hay más de un PDF para el mismo domicilio dentro de esta búsqueda; verificar si corresponde.'));
     const stamp=new Date().toISOString().replace(/[-:T]/g,'').slice(0,14);
     const xblob=await makeExcel(records),pblob=await makeMergedPdf(originals);
+    // Los PDF se procesan en memoria: no se crean copias temporales en el teléfono ni en Drive.
+    originals.length=0;
     let warn='ADVERTENCIAS PARA REVISION MANUAL\n\n';
     if(duplicateNotes.length)warn+='DUPLICADOS OMITIDOS\n'+duplicateNotes.map(x=>' - '+x).join('\n')+'\n\n';
     for(const x of records)if(x.warnings.length)warn+=x.filename+' | ACTA '+(x.acta||'SIN IDENTIFICAR')+'\n'+x.warnings.map(w=>'  - '+w).join('\n')+'\n\n';
     if(warn==='ADVERTENCIAS PARA REVISION MANUAL\n\n')warn+='No se detectaron inconsistencias en los campos controlados.\n';
     const wblob=new Blob([warn],{type:'text/plain;charset=utf-8'});
     const xname='Actas_Comuna4_'+stamp+'.xlsx',pname='Actas_Consolidadas_Comuna4_'+stamp+'.pdf',wname='Advertencias_Comuna4_'+stamp+'.txt';
-    say('runStatus','Se procesaron '+records.length+' actas. Duplicados omitidos: '+duplicateNotes.length+'. Preparando descargas en tu computadora…');
-    downloadBlob(xname,xblob);
-    await wait(700);
-    downloadBlob(pname,pblob);
-    await wait(700);
-    downloadBlob(wname,wblob);
-    say('runStatus','Finalizado. '+records.length+' actas procesadas. Duplicados omitidos: '+duplicateNotes.length+'.\nSe descargaron estos tres archivos en tu computadora:\nExcel: '+xname+'\nPDF consolidado: '+pname+'\nAdvertencias: '+wname+'\nRevisá la carpeta Descargas. Los originales de Drive no fueron modificados.');
+    say('runStatus','Se procesaron '+records.length+' actas. Duplicados omitidos: '+duplicateNotes.length+'. Guardando los archivos generados…');
+    const folder=await saveGeneratedFile(xname,xblob);
+    await wait(350);
+    await saveGeneratedFile(pname,pblob);
+    await wait(350);
+    await saveGeneratedFile(wname,wblob);
+    const destination=window.parent===window?'la carpeta Descargas del navegador':folder;
+    say('runStatus','Finalizado. '+records.length+' actas procesadas. Duplicados omitidos: '+duplicateNotes.length+'.\nExcel: '+xname+'\nPDF consolidado: '+pname+'\nAdvertencias: '+wname+'\nArchivos guardados en '+destination+'. Los PDF originales de Drive no fueron modificados.');
   }catch(e){console.error(e);say('runStatus','No se pudo completar el proceso.\n'+(e&&e.message?e.message:e));}
   finally{setBusy(false);}
 }
