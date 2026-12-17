@@ -112,9 +112,9 @@ function parsePdfText(full,filename){
   if(!rm){
     // En estos formularios el número de acta también puede aparecer aislado
     // al comienzo del PDF, sin la etiqueta "ACTA". Se evita tomar el N° de CALLE.
-    const lines=first.split('\\n').map(clean).filter(Boolean);
+    const lines=first.split('\n').map(clean).filter(Boolean);
     for(const line of lines.slice(0,12)){
-      const candidate=line.match(/^(\\d{4,8})(?:\\s|$)/);
+      const candidate=line.match(/^(\d{4,8})(?:\s|$)/);
       if(candidate){rm=candidate;break;}
     }
   }
@@ -184,7 +184,7 @@ async function extractPdf(bytes,filename){
       row.items.push(item);
     }
     rows.sort((a,b)=>b.y-a.y);
-    const out=rows.map(row=>row.items.sort((a,b)=>a.x-b.x).map(x=>x.text).join(' ').replace(/\\s+/g,' ').trim()).filter(Boolean).join('\\n');
+    const out=rows.map(row=>row.items.sort((a,b)=>a.x-b.x).map(x=>x.text).join(' ').replace(/\s+/g,' ').trim()).filter(Boolean).join('\n');
     pages.push(out);
   }
   return parsePdfText({pages:pages},filename);
@@ -226,7 +226,7 @@ function base64ToBytes(value,name,mimeType){
   let base64=value.trim();
   const comma=base64.indexOf(',');
   if(base64.startsWith('data:')&&comma!==-1)base64=base64.slice(comma+1);
-  base64=base64.replace(/\\s/g,'').replace(/-/g,'+').replace(/_/g,'/');
+  base64=base64.replace(/\s/g,'').replace(/-/g,'+').replace(/_/g,'/');
   while(base64.length%4)base64+='=';
   let binary;
   try{binary=atob(base64);}catch(error){throw new Error('No se pudo decodificar el PDF '+(name||'')+' recibido desde Google Drive.');}
