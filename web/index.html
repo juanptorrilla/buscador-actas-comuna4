@@ -216,15 +216,22 @@ async function makeExcel(records){
   const raw=Uint8Array.from(atob(BUILT_IN_TEMPLATE_B64),c=>c.charCodeAt(0)),wb=new ExcelJS.Workbook();
   await wb.xlsx.load(raw.buffer);
   const ws=wb.worksheets[0];
-  // La plantilla tiene encabezados en la fila 2 y ejemplos antiguos desde la fila 3.
-  // Se eliminan físicamente todas esas filas para que nunca aparezcan datos de muestra
-  // mezclados con las actas de la búsqueda.
+  // Conservar el formato de la primera fila de datos de la plantilla.
   const firstDataRow=3;
   const sampleRow=ws.getRow(firstDataRow);
   const styles=[];
   for(let c=1;c<=7;c++)styles.push(JSON.parse(JSON.stringify(sampleRow.getCell(c).style||{})));
   const sampleHeight=sampleRow.height;
-  if(ws.rowCount>=firstDataRow)ws.spliceRows(firstDataRow,ws.rowCount-firstDataRow+1);
+  // La plantilla original contiene actas de ejemplo. Vaciar explícitamente
+  // todas las celdas usadas desde la fila 3 antes de cargar los resultados.
+  // No depender de spliceRows: algunas versiones de la plantilla conservan
+  // valores de muestra aunque se eliminen las filas.
+  const lastExistingRow=ws.rowCount;
+  const lastExistingColumn=Math.max(7,ws.columnCount||7);
+  for(let r=firstDataRow;r<=lastExistingRow;r++){
+    const row=ws.getRow(r);
+    for(let c=1;c<=lastExistingColumn;c++)row.getCell(c).value=null;
+  }
   records.forEach((item,i)=>{
     const row=ws.getRow(firstDataRow+i);
     const values=[item.acta,item.calle,item.altura_domicilio,item.referencia,item.especie,item.altura_arbol,item.dap];
