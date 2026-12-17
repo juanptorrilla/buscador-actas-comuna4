@@ -108,14 +108,19 @@ function listarPdf_(terms) {
       contentClauses.join(' and ') + ")";
     addFiles(DriveApp.searchFiles(contentQuery));
 
-    // Búsqueda por nombre: cada palabra del criterio se consulta por separado.
-    // El navegador confirma luego que el domicilio o número realmente coincida.
-    tokens.forEach(function(token) {
-      if (token.length < 2) return;
-      const nameQuery = "mimeType = 'application/pdf' and trashed = false and title contains '" +
-        token + "'";
+    // Búsqueda por nombre: exigir que el nombre contenga TODOS los tokens
+    // del criterio. Buscar cada palabra por separado devolvía miles de PDF
+    // ajenos (por ejemplo, todos los archivos que contenían el nombre de una calle)
+    // y obligaba al navegador a descargarlos uno por uno.
+    const nameTokens = tokens.filter(function(token) { return token.length >= 2; });
+    if (nameTokens.length) {
+      const nameClauses = nameTokens.map(function(token) {
+        return "title contains '" + token + "'";
+      });
+      const nameQuery = "mimeType = 'application/pdf' and trashed = false and (" +
+        nameClauses.join(' and ') + ")";
       addFiles(DriveApp.searchFiles(nameQuery));
-    });
+    }
   });
 
   // Primero los archivos modificados más recientemente. Así, si hay varias
