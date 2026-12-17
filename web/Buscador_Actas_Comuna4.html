@@ -118,7 +118,8 @@ $('connect').onclick=async()=>{
   try{
     const status=await bridgeCall('status',{});
     connected=!!status.connected;
-    say('authStatus','Conectado correctamente con Google Drive. Carpeta de destino: '+status.folderName+'.');
+    if(String(status.account||'').toLowerCase()!=='extraccionesc4@gmail.com')throw new Error('El servidor no confirmó la cuenta exclusiva extraccionesc4@gmail.com.');
+    say('authStatus','Conectado a '+status.account+'. Carpeta de destino: '+status.folderName+'.');
     $('search').disabled=false;
   }catch(err){connected=false;$('search').disabled=true;say('authStatus','No se pudo conectar: '+err.message);}
   finally{$('connect').disabled=false;}
