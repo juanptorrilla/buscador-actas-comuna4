@@ -124,7 +124,7 @@ function parsePdfText(full,filename){
   // En esa línea, todos los números/códigos forman parte de CALLE (por ejemplo EV-04-070 42).
   let street='';
   m=second.match(/CALLE\s*:\s*([^\n]+)/i);
-  if(m)street=clean(m[1]);
+  if(m)street=clean(m[1]).replace(/\s+[xX]\s+\d+\s*$/,'').trim();
   if(!street){
     m=first.match(/Calle\s*:\s*(.*?)(?=\s+N[°º.]?\s|$)/i);
     if(m)street=clean(m[1]);
@@ -137,20 +137,11 @@ function parsePdfText(full,filename){
   m=locationLine.match(/\bN[°º.]?\s*[:\-]?\s*(.*?)(?=\s+(?:Árbol\s+Seco|Arbol\s+Seco|Árbol\s+Semi|Arbol\s+Semi)|$)/i);
   let nValue=m?clean(m[1]):'';
   nValue=nValue.replace(/\s+[xX]$/,'').trim();
-  let mod=nValue.match(/^\s*([A-Z])\s*[-–]\s*(\d+)\s*$/i);
-  if(!mod)mod=nValue.match(/^\s*M[ÓO]DULO\s*([A-Z0-9]+)\s*(?:[,;:\-]?\s*)?(?:EJ(?:EMPLAR)?\.?\s*)?(\d+)\s*$/i);
-  if(mod){
-    reference='MÓDULO '+mod[1].toUpperCase()+' – EJEMPLAR '+mod[2];
-  }else if(nValue && !/^(?:X|—|-)?$/i.test(nValue)){
-    // Solo los valores numéricos puros del campo N° son altura domiciliaria.
+  if(nValue && !/^(?:X|—|-)?$/i.test(nValue)){
+    // Solo un número puro es altura domiciliaria. Los códigos de módulo/ejemplar
+    // se conservan tal como aparecen en el campo N° para volcarlos a REFERENCIA.
     if(/^\d+[A-Za-z]?$/.test(nValue))number=nValue;
     else reference=nValue.toUpperCase();
-  }
-
-  // Si el propio campo N° contiene módulo y ejemplar con otra redacción.
-  if(!reference){
-    const r=whole.match(/(?:M[ÓO]DULO\s*([A-Z0-9]+)).{0,35}?(?:EJ(?:EMPLAR)?\.?\s*(\d+))/i);
-    if(r)reference='MÓDULO '+r[1].toUpperCase()+' – EJEMPLAR '+r[2];
   }
 
   // ESPECIE BOTÁNICA: el valor puede estar en un fragmento PDF separado del rótulo.
@@ -198,10 +189,24 @@ async function makeExcel(records){
   const raw=Uint8Array.from(atob(BUILT_IN_TEMPLATE_B64),c=>c.charCodeAt(0)),wb=new ExcelJS.Workbook();
   await wb.xlsx.load(raw.buffer);
   const ws=wb.worksheets[0];
-  for(let r=3;r<=Math.max(ws.rowCount,3);r++){for(let c=1;c<=7;c++)ws.getCell(r,c).value=null;}
+  // La plantilla tiene encabezados en la fila 2 y ejemplos antiguos desde la fila 3.
+  // Se eliminan físicamente todas esas filas para que nunca aparezcan datos de muestra
+  // mezclados con las actas de la búsqueda.
+  const firstDataRow=3;
+  const sampleRow=ws.getRow(firstDataRow);
+  const styles=[];
+  for(let c=1;c<=7;c++)styles.push(JSON.parse(JSON.stringify(sampleRow.getCell(c).style||{})));
+  const sampleHeight=sampleRow.height;
+  if(ws.rowCount>=firstDataRow)ws.spliceRows(firstDataRow,ws.rowCount-firstDataRow+1);
   records.forEach((item,i)=>{
-    const row=ws.getRow(i+3);
-    [item.acta,item.calle,item.altura_domicilio,item.referencia,item.especie,item.altura_arbol,item.dap].forEach((v,j)=>row.getCell(j+1).value=v||'');
+    const row=ws.getRow(firstDataRow+i);
+    const values=[item.acta,item.calle,item.altura_domicilio,item.referencia,item.especie,item.altura_arbol,item.dap];
+    values.forEach((value,j)=>{
+      const cell=row.getCell(j+1);
+      cell.style=styles[j];
+      cell.value=value===null||value===undefined?'':value;
+    });
+    if(sampleHeight!==undefined)row.height=sampleHeight;
     row.commit();
   });
   return new Blob([await wb.xlsx.writeBuffer()],{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'});
