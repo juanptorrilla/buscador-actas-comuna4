@@ -198,12 +198,38 @@ async function makeExcel(records){
   const raw=Uint8Array.from(atob(BUILT_IN_TEMPLATE_B64),c=>c.charCodeAt(0)),wb=new ExcelJS.Workbook();
   await wb.xlsx.load(raw.buffer);
   const ws=wb.worksheets[0];
-  for(let r=3;r<=Math.max(ws.rowCount,3);r++){for(let c=1;c<=7;c++)ws.getCell(r,c).value=null;}
+  const firstDataRow=3;
+  const originalLastRow=ws.rowCount;
+  // Conservar el formato de la primera fila de datos de la plantilla.
+  const sampleRow=ws.getRow(firstDataRow);
+  const styles=[];
+  for(let c=1;c<=7;c++)styles.push(JSON.parse(JSON.stringify(sampleRow.getCell(c).style||{})));
+  const sampleHeight=sampleRow.height;
+
+  // Quitar las filas de ejemplo de la plantilla antes de cargar los resultados.
+  const rowsToRemove=Math.max(0,originalLastRow-firstDataRow+1);
+  if(rowsToRemove)ws.spliceRows(firstDataRow,rowsToRemove);
+
   records.forEach((item,i)=>{
-    const row=ws.getRow(i+3);
-    [item.acta,item.calle,item.altura_domicilio,item.referencia,item.especie,item.altura_arbol,item.dap].forEach((v,j)=>row.getCell(j+1).value=v||'');
+    const row=ws.getRow(firstDataRow+i);
+    const values=[item.acta,item.calle,item.altura_domicilio,item.referencia,item.especie,item.altura_arbol,item.dap];
+    values.forEach((value,j)=>{
+      const cell=row.getCell(j+1);
+      cell.style=styles[j];
+      cell.value=value===null||value===undefined?'':value;
+    });
+    if(sampleHeight!==undefined)row.height=sampleHeight;
     row.commit();
   });
+
+  // Segunda limpieza de seguridad: borrar cualquier resto de datos de ejemplo
+  // que la eliminación de filas pudiera dejar en el modelo de ExcelJS.
+  for(let r=firstDataRow+records.length;r<=originalLastRow;r++){
+    const row=ws.getRow(r);
+    for(let c=1;c<=7;c++)row.getCell(c).value=null;
+    row.commit();
+  }
+
   return new Blob([await wb.xlsx.writeBuffer()],{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'});
 }
 async function makeMergedPdf(files){
