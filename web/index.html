@@ -2,7 +2,7 @@
 <html lang="es"><head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="theme-color" content="#174a3a"><meta name="description" content="Buscador y procesador de actas de arbolado de la Comuna 4">
-<link rel="manifest" href="manifest.webmanifest"><link rel="icon" href="icon.svg" type="image/svg+xml">
+
 <title>Buscador de Actas – Comuna 4</title>
 <style>
 :root{font-family:Arial,sans-serif;color:#1d2924;background:#f3f6f4}*{box-sizing:border-box}body{margin:0}.wrap{max-width:980px;margin:28px auto;padding:0 18px}.head{background:#174a3a;color:white;border-radius:16px;padding:24px 26px}.head h1{margin:0 0 8px;font-size:24px}.head p{margin:0;opacity:.9}.panel{background:white;border:1px solid #dce5df;border-radius:14px;padding:20px;margin-top:16px;box-shadow:0 3px 14px #163b2910}.panel h2{font-size:18px;margin:0 0 14px}.hint{color:#58675f;font-size:14px;line-height:1.5}.field{display:block;font-weight:600;margin:12px 0 6px}input,textarea{width:100%;padding:11px 12px;border:1px solid #bdcbc2;border-radius:8px;font:inherit}textarea{min-height:120px;resize:vertical}.row{display:flex;gap:10px;flex-wrap:wrap}.row>*{flex:1;min-width:220px}button{border:0;border-radius:9px;padding:12px 16px;background:#176447;color:white;font-weight:700;cursor:pointer}button.secondary{background:#e7eee9;color:#174a3a;border:1px solid #c9d8ce}button:disabled{opacity:.55;cursor:wait}.status{white-space:pre-wrap;background:#f0f5f1;border-radius:8px;padding:12px;margin-top:12px;min-height:44px;font-size:14px}.small{font-size:12px;color:#68766e}.hidden{display:none}.install{background:#fff7df;border:1px solid #f0d78d;color:#55451c;padding:12px;border-radius:9px;margin-top:12px}.foot{padding:18px 4px;color:#6a756f;font-size:12px}
@@ -12,14 +12,341 @@
 <script src="https://cdn.jsdelivr.net/npm/pdf-lib@1.17.1/dist/pdf-lib.min.js"></script>
 </head><body><main class="wrap">
 <header class="head"><h1>BUSCADOR DE ACTAS – COMUNA 4</h1><p>Buscar actas digitales en Google Drive, completar la planilla y consolidar los PDF.</p></header>
-<div id="installBox" class="install hidden">Podés instalar esta aplicación desde el ícono de instalación del navegador o desde el menú de Chrome/Edge: <b>Instalar Buscador de Actas – Comuna 4</b>.</div>
 <section class="panel"><h2>1. Conexión con Google Drive</h2><p class="hint">La conexión se realiza mediante el servidor privado de Google Apps Script. No necesitás configurar OAuth ni compartir tu contraseña de Google.</p>
-<label class="field" for="templateFile">Plantilla Excel original</label><input id="templateFile" type="file" accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"><p class="small">Seleccioná el archivo RS (cuadro en blanco).xlsx. Se guarda en este navegador para conservar el formato.</p>
+<p class="hint" id="templateModeHint">La planilla Excel está incorporada en el programa. Se utiliza automáticamente tanto en PC como en celulares; no necesitás seleccionar ni cargar ningún archivo.</p>
 <label class="field" for="accessKey">Clave de acceso</label><input id="accessKey" type="password" placeholder="Ingresá la clave configurada en Apps Script" autocomplete="current-password">
 <div class="row" style="margin-top:12px"><button id="saveKey" class="secondary">Guardar clave en este navegador</button><button id="connect">Conectar con Google Drive</button></div>
 <p class="small">La clave se guarda únicamente en este navegador. No la compartas ni la publiques en GitHub.</p><div id="authStatus" class="status">Iniciando conexión con el servidor…</div></section>
 <section class="panel"><h2>2. Buscar actas</h2><p class="hint">Ingresá un criterio por línea: número de acta o domicilio. Podés combinar ambos. La búsqueda se realiza sobre el nombre y el texto indexado de los PDF de Drive.</p>
 <label class="field" for="terms">Números de acta y/o domicilios</label><textarea id="terms" placeholder="8297&#10;AZARA 1537&#10;CAYASTA 3350"></textarea>
 <div class="row" style="margin-top:12px"><button id="search" disabled>Buscar, generar archivos y descargar</button><button id="clear" class="secondary">Limpiar</button></div><div id="runStatus" class="status">Esperando conexión con Google Drive.</div></section>
-<section class="panel"><h2>Qué genera</h2><ul class="hint"><li>Una copia de la plantilla Excel original, sin modificar la plantilla.</li><li>Un PDF consolidado, ordenado por número de acta ascendente.</li><li>Un archivo de advertencias para revisar inconsistencias y campos no identificados.</li><li>Los tres resultados se descargan directamente en tu computadora, en la carpeta de descargas del navegador.</li></ul><p class="small">Los PDF originales no se modifican. Los datos extraídos deben revisarse antes de utilizarlos como registro definitivo.</p></section>
-<div class="foot">Arbolado – Comuna 4 · Aplicación web instalable</div></main><script src="app.js?v=20261217-1"></script></body></html>
+<section class="panel"><h2>Qué genera</h2><ul class="hint"><li>Una planilla Excel propia del buscador, con las columnas ACTA, CALLE, ALTURA, REFERENCIA, ESPECIE, ALTURA y DAP.</li><li>Un PDF consolidado, ordenado por número de acta ascendente.</li><li>Un archivo de advertencias para revisar inconsistencias y campos no identificados.</li><li>En la aplicación móvil, los tres resultados se guardan en Descargas/Comuna 4 - Actas. En PC, se descargan en la carpeta de descargas del navegador.</li></ul><p class="small">Los PDF originales no se modifican. Los datos extraídos deben revisarse antes de utilizarlos como registro definitivo.</p></section>
+<section class="panel" aria-label="Acerca del Buscador de Actas" style="text-align:center">
+<h2>Acerca de</h2>
+<p style="font-weight:800;color:#174a3a;margin:6px 0">Creado y desarrollado por Juan Pablo Torrilla</p>
+<p class="small">Buscador de Actas · Consulta y consolidación de documentación.</p>
+</section>
+<div class="foot">Arbolado – Comuna 4 · Archivo único HTML · Comuna 4</div></main><script>
+'use strict';
+const SHEET_ID='1QfUU7ybYMtGfczeKFf40-Aw_Lx-g-8Y3';
+const BRIDGE_URL='https://script.google.com/macros/s/AKfycbxH6Kka83WNtbhOnGxwgMjQix1qgAcKNSVXt3HVC5s6nHc7jV1OubZXtg9xl62ylfkr/exec';
+// Plantilla original RS (cuadro en blanco).xlsx, incorporada para PC y celular.
+const BUILT_IN_TEMPLATE_B64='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';
+let busy=false, connected=false;
+const $=id=>document.getElementById(id);
+const say=(id,msg)=>$(id).textContent=msg;
+const norm=s=>String(s||'').normalize('NFKD').replace(/[\u0300-\u036f]/g,'').replace(/\s+/g,' ').trim().toLowerCase();
+const clean=s=>String(s||'').replace(/\s+/g,' ').trim().replace(/^[\s:;]+|[\s:;]+$/g,'');
+const literal=s=>String(s??'').trim();
+// Clave de comparación de duplicados: nunca reemplaza el acta transcripta en el Excel.
+function actaKey(value){
+  const v=literal(value);
+  if(!v)return '';
+  if(/^\d+$/.test(v))return v.replace(/^0+(?=\d)/,'');
+  return v.replace(/\s+/g,' ').toLocaleUpperCase('es');
+}
+function setBusy(v){busy=v;$('search').disabled=v||!connected;$('connect').disabled=v;}
+function bridgeCall(action,payload){
+  return new Promise((resolve,reject)=>{
+    const callbackName='__c4ActasJsonp_'+Date.now().toString(36)+'_'+Math.random().toString(36).slice(2);
+    const script=document.createElement('script');
+    let finished=false;
+    const cleanup=()=>{
+      if(script.parentNode)script.parentNode.removeChild(script);
+      try{delete window[callbackName];}catch(_){window[callbackName]=undefined;}
+    };
+    const timer=setTimeout(()=>{
+      if(finished)return;
+      finished=true;cleanup();
+      reject(new Error('Google Drive no respondió a tiempo. Revisá la conexión e intentá nuevamente.'));
+    },180000);
+    window[callbackName]=(response)=>{
+      if(finished)return;
+      finished=true;clearTimeout(timer);cleanup();
+      if(response&&response.ok)resolve(response.value);
+      else reject(new Error(response&&response.error?response.error:'Error del servidor de Google Apps Script.'));
+    };
+    script.onerror=()=>{
+      if(finished)return;
+      finished=true;clearTimeout(timer);cleanup();
+      reject(new Error('No se pudo establecer conexión con Google Apps Script. Verificá que la implementación esté actualizada.'));
+    };
+    const body=Object.assign({},payload||{},{key:localStorage.getItem('actas_access_key')||''});
+    script.src=BRIDGE_URL+'?rpc=1&action='+encodeURIComponent(action)+
+      '&callback='+encodeURIComponent(callbackName)+
+      '&payload='+encodeURIComponent(JSON.stringify(body));
+    document.head.appendChild(script);
+  });
+}
+// En todos los dispositivos se utiliza la planilla propia incorporada en el código.
+$('accessKey').value=localStorage.getItem('actas_access_key')||'';
+$('saveKey').onclick=()=>{
+  const key=$('accessKey').value.trim();
+  if(key.length<20){say('authStatus','La clave debe tener al menos 20 caracteres.');return;}
+  localStorage.setItem('actas_access_key',key);
+  say('authStatus','Clave guardada en este navegador. Ahora presioná “Conectar con Google Drive”.');
+};
+$('connect').onclick=async()=>{
+  const key=$('accessKey').value.trim();
+  if(key.length<20){say('authStatus','Ingresá la clave de acceso que configuraste en Apps Script.');return;}
+  localStorage.setItem('actas_access_key',key);
+  $('connect').disabled=true;say('authStatus','Verificando conexión con Google Drive…');
+  try{
+    const status=await bridgeCall('status',{});
+    connected=!!status.connected;
+    if(String(status.account||'').toLowerCase()!=='extraccionesc4@gmail.com')throw new Error('El servidor no confirmó la cuenta exclusiva extraccionesc4@gmail.com.');
+    say('authStatus','Conectado a '+status.account+'. Carpeta de destino: '+status.folderName+'.');
+    $('search').disabled=false;
+  }catch(err){connected=false;$('search').disabled=true;say('authStatus','No se pudo conectar: '+err.message);}
+  finally{$('connect').disabled=false;}
+};
+$('accessKey').addEventListener('keydown',e=>{if(e.key==='Enter')$('connect').click();});
+$('clear').onclick=()=>{$('terms').value='';say('runStatus','Búsqueda limpiada.');};
+function parsePdfText(full,filename){
+  const pages=full.pages||[],whole=pages.join('\n'),first=pages[0]||'',second=pages[1]||'',warnings=[];
+  const fileMatch=String(filename||'').match(/(?:ACTA\s*)?(\d{4,})/i);
+  const fileNo=fileMatch?fileMatch[1]:'';
+
+  // El número de acta se toma de la etiqueta INFORME/ACTA, nunca del campo N° de ubicación.
+  let m=whole.match(/(?:INFORME\s*N[°º.]?|N[°º.]?\s*(?:DE\s*)?ACTA|ACTA\s*(?:N[°º.]?\s*)?)\s*[:\-]?\s*(\d[\d./-]*)/i);
+  if(!m){
+    const lines=first.split('\n').map(clean).filter(Boolean);
+    for(const line of lines.slice(0,12)){
+      const candidate=line.match(/^(\d{4,8})(?:\s|$)/);
+      if(candidate){m=candidate;break;}
+    }
+  }
+  const reportNo=m?literal(m[1]):'';
+  if(fileNo&&reportNo&&fileNo!==reportNo)warnings.push('Número distinto: nombre del archivo '+fileNo+'; número de acta dentro del PDF '+reportNo+'.');
+  if(!reportNo)warnings.push('No se pudo identificar el número de acta dentro del documento.');
+
+  // La página fotográfica suele repetir CALLE con la descripción completa.
+  // En esa línea, todos los números/códigos forman parte de CALLE (por ejemplo EV-04-070 42).
+  let street='';
+  m=second.match(/CALLE\s*:\s*([^\n]+)/i);
+  if(m)street=clean(m[1]);
+  if(!street){
+    m=first.match(/Calle\s*:\s*(.*?)(?=\s+N[°º.]?\s|$)/i);
+    if(m)street=clean(m[1]);
+  }
+
+  // N° en la primera página puede ser dirección o identificador de módulo/ejemplar.
+  // X-41, por ejemplo, es MÓDULO X – EJEMPLAR 41, no altura domiciliaria.
+  let number='',reference='';
+  const locationLine=(first.split('\n').find(line=>/Calle\s*:/i.test(line))||'');
+  m=locationLine.match(/\bN[°º.]?\s*[:\-]?\s*(.*?)(?=\s+(?:Árbol\s+Seco|Arbol\s+Seco|Árbol\s+Semi|Arbol\s+Semi)|$)/i);
+  let nValue=m?clean(m[1]):'';
+  nValue=nValue.replace(/\s+[xX]$/,'').trim();
+  let mod=nValue.match(/^\s*([A-Z])\s*[-–]\s*(\d+)\s*$/i);
+  if(!mod)mod=nValue.match(/^\s*M[ÓO]DULO\s*([A-Z0-9]+)\s*(?:[,;:\-]?\s*)?(?:EJ(?:EMPLAR)?\.?\s*)?(\d+)\s*$/i);
+  if(mod){
+    reference='MÓDULO '+mod[1].toUpperCase()+' – EJEMPLAR '+mod[2];
+  }else if(nValue && !/^(?:X|—|-)?$/i.test(nValue)){
+    // Solo los valores numéricos puros del campo N° son altura domiciliaria.
+    if(/^\d+[A-Za-z]?$/.test(nValue))number=nValue;
+    else reference=nValue.toUpperCase();
+  }
+
+  // Si el propio campo N° contiene módulo y ejemplar con otra redacción.
+  if(!reference){
+    const r=whole.match(/(?:M[ÓO]DULO\s*([A-Z0-9]+)).{0,35}?(?:EJ(?:EMPLAR)?\.?\s*(\d+))/i);
+    if(r)reference='MÓDULO '+r[1].toUpperCase()+' – EJEMPLAR '+r[2];
+  }
+
+  // ESPECIE BOTÁNICA: el valor puede estar en un fragmento PDF separado del rótulo.
+  let species='';
+  m=first.match(/Especie\s+bot[aá]nica\s*:?\s*(.*?)(?=\s+(?:Altura\s+aprox|DAP\s*\(|Aviso\s*:)|$)/i);
+  if(m)species=clean(m[1]);
+
+  // ALTURA del árbol y DAP: admitir que el PDF no incluya dos puntos después del rótulo.
+  let height='',dap='';
+  m=first.match(/Altura\s+aprox\.?\s*\(m\)\s*:?\s*([\d.,]+)/i);
+  if(!m)m=whole.match(/Altura\s*\(m\)\s*:?\s*([\d.,]+)/i);
+  if(m)height=clean(m[1]);
+  m=first.match(/DAP\s*\(cm\)\s*:?\s*([\d.,]+)/i);
+  if(!m)m=whole.match(/DAP\s*\(cm\)\s*:?\s*([\d.,]+)/i);
+  if(m)dap=clean(m[1]);
+
+  let notice='';m=whole.match(/Aviso\s*:\s*([^\n]*)/i);if(m)notice=clean(m[1]);
+  [['calle',street],['referencia',reference],['especie botánica',species],['altura del árbol',height],['DAP',dap]].forEach(pair=>{if(!pair[1])warnings.push('No se pudo extraer el campo '+pair[0]+'.');});
+  return {acta:reportNo,file_number:fileNo,report_number:reportNo,calle:street,altura_domicilio:number,referencia:reference,especie:species,altura_arbol:height,dap:dap,aviso:notice,filename:filename,warnings:warnings};
+}
+async function extractPdf(bytes,filename){
+  const pdf=await pdfjsLib.getDocument({data:bytes.slice()}).promise,pages=[];
+  for(let p=1;p<=pdf.numPages;p++){
+    const page=await pdf.getPage(p),tc=await page.getTextContent();
+    const items=tc.items.filter(it=>String(it.str||'').trim()).map(it=>({
+      text:String(it.str||'').trim(),
+      x:it.transform&&Number.isFinite(it.transform[4])?it.transform[4]:0,
+      y:it.transform&&Number.isFinite(it.transform[5])?it.transform[5]:0
+    })).sort((a,b)=>b.y-a.y || a.x-b.x);
+    const rows=[];
+    for(const item of items){
+      // Agrupar por cercanía vertical y luego ordenar cada renglón de izquierda a derecha.
+      let row=rows.find(r=>Math.abs(r.y-item.y)<=2.5);
+      if(!row){row={y:item.y,items:[]};rows.push(row);}
+      row.items.push(item);
+    }
+    rows.sort((a,b)=>b.y-a.y);
+    pages.push(rows.map(row=>row.items.sort((a,b)=>a.x-b.x).map(x=>x.text).join(' ').replace(/\s+/g,' ').trim()).filter(Boolean).join('\n'));
+  }
+  return parsePdfText({pages:pages},filename);
+}
+function matchesTerm(rec,filename,terms){const hay=norm([filename,rec.acta,rec.calle,rec.altura_domicilio,rec.referencia].join(' '));return terms.some(t=>hay.includes(norm(t)));}
+function sortKey(a,b){const x=parseInt(a.acta,10),y=parseInt(b.acta,10);if(Number.isFinite(x)&&Number.isFinite(y))return x-y;if(Number.isFinite(x))return -1;if(Number.isFinite(y))return 1;return norm(a.acta).localeCompare(norm(b.acta),'es');}
+async function makeExcel(records){
+  const raw=Uint8Array.from(atob(BUILT_IN_TEMPLATE_B64),c=>c.charCodeAt(0)),wb=new ExcelJS.Workbook();
+  await wb.xlsx.load(raw.buffer);
+  const ws=wb.worksheets[0];
+  for(let r=3;r<=Math.max(ws.rowCount,3);r++){for(let c=1;c<=7;c++)ws.getCell(r,c).value=null;}
+  records.forEach((item,i)=>{
+    const row=ws.getRow(i+3);
+    [item.acta,item.calle,item.altura_domicilio,item.referencia,item.especie,item.altura_arbol,item.dap].forEach((v,j)=>row.getCell(j+1).value=v||'');
+    row.commit();
+  });
+  return new Blob([await wb.xlsx.writeBuffer()],{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'});
+}
+async function makeMergedPdf(files){
+  const merged=await PDFLib.PDFDocument.create();
+  for(const item of files){
+    let sourcePdf;
+    try{
+      // Copia las páginas originales sin rasterizarlas: conserva texto, vectores,
+      // nitidez y dimensiones de cada página.
+      sourcePdf=await PDFLib.PDFDocument.load(item.bytes);
+      const pages=await merged.copyPages(sourcePdf,sourcePdf.getPageIndices());
+      pages.forEach(page=>merged.addPage(page));
+    }catch(e){
+      throw new Error('No se pudo incorporar el PDF original "'+item.name+'". Puede estar dañado, protegido o usar una característica no compatible. Detalle: '+(e&&e.message?e.message:String(e)));
+    }
+  }
+  return new Blob([await merged.save()],{type:'application/pdf'});
+}
+function pageCleanup_(pdf){try{pdf.cleanup();pdf.destroy();}catch(e){}}
+
+function base64ToBytes(value,name,mimeType){
+  if(typeof value!=='string'||!value.trim())throw new Error('El PDF '+(name||'')+' llegó vacío desde Google Drive.');
+  let base64=value.trim();
+  const comma=base64.indexOf(',');
+  if(base64.startsWith('data:')&&comma!==-1)base64=base64.slice(comma+1);
+  base64=base64.replace(/\s/g,'').replace(/-/g,'+').replace(/_/g,'/');
+  while(base64.length%4)base64+='=';
+  let binary;
+  try{binary=atob(base64);}catch(error){throw new Error('No se pudo decodificar el PDF '+(name||'')+' recibido desde Google Drive.');}
+  const bytes=new Uint8Array(binary.length);
+  for(let i=0;i<binary.length;i++)bytes[i]=binary.charCodeAt(i);
+  if(bytes.length<5||bytes[0]!==37||bytes[1]!==80||bytes[2]!==68||bytes[3]!==70)throw new Error('El archivo '+(name||'')+' no contiene un PDF válido.');
+  return bytes;
+}
+function downloadBlob(name,blob){
+  const url=URL.createObjectURL(blob);
+  const link=document.createElement('a');
+  link.href=url;
+  link.download=name;
+  link.style.display='none';
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  setTimeout(()=>URL.revokeObjectURL(url),60000);
+}
+
+const nativeSavePending=new Map();
+function blobToBase64(blob){
+  return new Promise((resolve,reject)=>{
+    const reader=new FileReader();
+    reader.onload=()=>{const value=String(reader.result||''),comma=value.indexOf(',');if(comma<0)reject(new Error('No se pudo preparar el archivo para guardarlo.'));else resolve(value.slice(comma+1));};
+    reader.onerror=()=>reject(new Error('No se pudo leer el archivo generado.'));
+    reader.readAsDataURL(blob);
+  });
+}
+window.addEventListener('message',event=>{
+  if(event.source!==window.parent)return;
+  const data=event.data||{};
+  if(data.type!=='C4_ACTAS_SAVE_RESULT'||!data.requestId)return;
+  const item=nativeSavePending.get(data.requestId);
+  if(!item)return;
+  clearTimeout(item.timer);nativeSavePending.delete(data.requestId);
+  if(data.ok)item.resolve(data.folder||'Descargas/Comuna 4 - Actas');
+  else item.reject(new Error(data.error||'No se pudo guardar '+item.name+'.'));
+});
+function addManualDownload(name,blob){
+  let area=$('generatedDownloads');
+  if(!area){
+    area=document.createElement('div');area.id='generatedDownloads';area.className='status';
+    $('runStatus').insertAdjacentElement('afterend',area);
+  }
+  const url=URL.createObjectURL(blob);
+  const link=document.createElement('a');
+  link.href=url;link.download=name;link.textContent='Descargar '+name;
+  link.style.display='block';link.style.padding='8px 0';link.style.fontWeight='700';link.style.color='#176447';
+  area.appendChild(link);
+}
+async function saveGeneratedFile(name,blob){
+  if(window.parent===window){downloadBlob(name,blob);return 'Descargas del navegador';}
+  const mimeType=String(blob.type||'application/octet-stream').split(';')[0];
+  const dataBase64=await blobToBase64(blob);
+  const requestId=(window.crypto&&crypto.randomUUID)?crypto.randomUUID():(Date.now().toString(36)+Math.random().toString(36).slice(2));
+  const folder=await new Promise((resolve,reject)=>{
+    const timer=setTimeout(()=>{nativeSavePending.delete(requestId);reject(new Error('La aplicación no confirmó el guardado de '+name+'. Volvé a intentar.'));},90000);
+    nativeSavePending.set(requestId,{resolve,reject,timer,name});
+    window.parent.postMessage({type:'C4_ACTAS_SAVE_FILE',requestId,fileName:name,mimeType,dataBase64},'*');
+  });
+  if(folder==='DESCARGA_MANUAL'){addManualDownload(name,blob);return folder;}
+  return folder;
+}
+
+function wait(ms){return new Promise(resolve=>setTimeout(resolve,ms));}
+async function run(){
+  if(busy)return;
+  if(!connected){say('runStatus','Primero conectate con Google Drive.');return;}
+  const terms=$('terms').value.split(/\r?\n/).map(clean).filter(Boolean);
+  if(!terms.length){say('runStatus','Ingresá al menos un número de acta o domicilio.');return;}
+  setBusy(true);
+  try{
+    say('runStatus','Buscando PDF en Google Drive…');
+    const found=await bridgeCall('listPdfs',{terms:terms});
+    if(!found.length){say('runStatus','No se encontraron PDF coincidentes en Google Drive.');return;}
+    say('runStatus',found.length+' PDF coincidentes. Descargando y leyendo…');
+    const records=[],originals=[],seenDriveIds=new Set(),seenActas=new Map(),duplicateNotes=[];
+    for(let i=0;i<found.length;i++){
+      if(seenDriveIds.has(found[i].id))continue;
+      seenDriveIds.add(found[i].id);
+      say('runStatus','Leyendo PDF '+(i+1)+'/'+found.length+': '+found[i].name);
+      const file=await bridgeCall('getPdf',{id:found[i].id});if(!file||typeof file!=='object')throw new Error('Google Drive devolvió una respuesta vacía al descargar '+found[i].name+'.');const bytes=base64ToBytes(file.base64,file.name||found[i].name,file.mimeType);
+      const rec=await extractPdf(bytes,file.name);
+      if(!matchesTerm(rec,file.name,terms))continue;
+      rec.drive_id=file.id;
+      const key=actaKey(rec.acta);
+      if(key&&seenActas.has(key)){duplicateNotes.push('Acta '+rec.acta+': se omitió el archivo duplicado "'+rec.filename+'". Se conservó "'+seenActas.get(key)+'".');continue;}
+      if(key)seenActas.set(key,rec.filename);
+      records.push(rec);originals.push({bytes:bytes,name:file.name,record:rec});
+    }
+    if(!records.length){say('runStatus','Drive encontró archivos, pero ninguno confirmó los criterios al revisar el texto extraído. No se generaron resultados.');return;}
+    records.sort(sortKey);originals.sort((a,b)=>sortKey(a.record,b.record));
+    const groups=new Map();
+    for(const x of records){const k=norm(x.calle)+'|'+norm(x.altura_domicilio);if(x.calle&&x.altura_domicilio)groups.set(k,[...(groups.get(k)||[]),x]);}
+    for(const g of groups.values())if(g.length>1)g.forEach(x=>x.warnings.push('Hay más de un PDF para el mismo domicilio dentro de esta búsqueda; verificar si corresponde.'));
+    const stamp=new Date().toISOString().replace(/[-:T]/g,'').slice(0,14);
+    const xblob=await makeExcel(records),pblob=await makeMergedPdf(originals);
+    // Los PDF se procesan en memoria: no se crean copias temporales en el teléfono ni en Drive.
+    originals.length=0;
+    let warn='ADVERTENCIAS PARA REVISION MANUAL\n\n';
+    if(duplicateNotes.length)warn+='DUPLICADOS OMITIDOS\n'+duplicateNotes.map(x=>' - '+x).join('\n')+'\n\n';
+    for(const x of records)if(x.warnings.length)warn+=x.filename+' | ACTA '+(x.acta||'SIN IDENTIFICAR')+'\n'+x.warnings.map(w=>'  - '+w).join('\n')+'\n\n';
+    if(warn==='ADVERTENCIAS PARA REVISION MANUAL\n\n')warn+='No se detectaron inconsistencias en los campos controlados.\n';
+    const wblob=new Blob([warn],{type:'text/plain;charset=utf-8'});
+    const xname='Actas_Comuna4_'+stamp+'.xlsx',pname='Actas_Consolidadas_Comuna4_'+stamp+'.pdf',wname='Advertencias_Comuna4_'+stamp+'.txt';
+    say('runStatus','Se procesaron '+records.length+' actas. Duplicados omitidos: '+duplicateNotes.length+'. Guardando los archivos generados…');
+    const folder=await saveGeneratedFile(xname,xblob);
+    await wait(350);
+    await saveGeneratedFile(pname,pblob);
+    await wait(350);
+    await saveGeneratedFile(wname,wblob);
+    const destination=window.parent===window?'la carpeta Descargas del navegador':folder;
+    say('runStatus','Finalizado. '+records.length+' actas procesadas. Duplicados omitidos: '+duplicateNotes.length+'.\nExcel: '+xname+'\nPDF consolidado: '+pname+'\nAdvertencias: '+wname+'\nArchivos guardados en '+destination+'. Los PDF originales de Drive no fueron modificados.');
+  }catch(e){console.error(e);say('runStatus','No se pudo completar el proceso.\n'+(e&&e.message?e.message:e));}
+  finally{setBusy(false);}
+}
+$('search').onclick=run;
+say('authStatus','Servidor listo. Ingresá tu clave y presioná “Conectar con Google Drive”.');
+</script></body></html>
