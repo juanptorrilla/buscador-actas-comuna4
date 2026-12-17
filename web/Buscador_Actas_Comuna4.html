@@ -72,6 +72,10 @@ function setupBridge(){
   // onload de forma confiable para redirecciones de Google Apps Script.
   startBridgeHandshake();
 }
+function isTrustedGoogleBridgeOrigin(origin){
+  return origin==='https://script.google.com' ||
+    /^https:\/\/([a-z0-9-]+\.)*googleusercontent\.com$/i.test(String(origin||''));
+}
 function bridgeCall(action,payload){
   return new Promise((resolve,reject)=>{
     if(!bridgeReady||!bridgeWindow){reject(new Error('El servidor de Google todavía está iniciando. Esperá unos segundos y volvé a intentar.'));return;}
@@ -84,17 +88,17 @@ function bridgeCall(action,payload){
 window.addEventListener('message',event=>{
   const data=event.data||{};
   if(data.type==='ACTAS_BRIDGE_READY'){
-    // La URL del iframe es fija y de confianza. Apps Script puede redirigir
-    // el documento a googleusercontent.com u otro origen de Google según el
-    // WebView; validar la ventana exacta evita descartar un READY legítimo.
-    if(!bridgeFrame||event.source!==bridgeFrame.contentWindow)return;
+    // Apps Script puede responder desde un marco interno de Google luego de
+    // redirigir a googleusercontent.com. Se acepta únicamente un origen Google
+    // confiable y se conserva esa ventana para enviar las llamadas posteriores.
+    if(!bridgeFrame||!isTrustedGoogleBridgeOrigin(event.origin))return;
     bridgeWindow=event.source;
     bridgeReady=true;
     if(bridgePingTimer){clearInterval(bridgePingTimer);bridgePingTimer=null;}
     say('authStatus','Servidor disponible. Ingresá tu clave y presioná “Conectar con Google Drive”.');
     return;
   }
-  if(!bridgeReady||event.source!==bridgeWindow)return;
+  if(!bridgeReady||event.source!==bridgeWindow||!isTrustedGoogleBridgeOrigin(event.origin))return;
   if(data.type!=='ACTAS_BRIDGE_RESULT'||!data.id)return;
   const item=pending.get(data.id);if(!item)return;
   clearTimeout(item.timer);pending.delete(data.id);
