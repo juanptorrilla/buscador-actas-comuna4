@@ -30,7 +30,7 @@
 'use strict';
 const SHEET_ID='1QfUU7ybYMtGfczeKFf40-Aw_Lx-g-8Y3';
 const BRIDGE_URL='https://script.google.com/macros/s/AKfycbxH6Kka83WNtbhOnGxwgMjQix1qgAcKNSVXt3HVC5s6nHc7jV1OubZXtg9xl62ylfkr/exec';
-let busy=false, bridgeReady=false, connected=false, pending=new Map(), bridgeFrame=null, bridgeWindow=null;
+let busy=false, connected=false;
 const $=id=>document.getElementById(id);
 const say=(id,msg)=>$(id).textContent=msg;
 const norm=s=>String(s||'').normalize('NFKD').replace(/[\u0300-\u036f]/g,'').replace(/\s+/g,' ').trim().toLowerCase();
@@ -44,66 +44,38 @@ function actaKey(value){
   return v.replace(/\s+/g,' ').toLocaleUpperCase('es');
 }
 function setBusy(v){busy=v;$('search').disabled=v||!connected;$('connect').disabled=v;}
-let bridgePingTimer=null, bridgePingCount=0;
-function startBridgeHandshake(){
-  if(bridgePingTimer)clearInterval(bridgePingTimer);
-  bridgePingCount=0;
-  bridgePingTimer=setInterval(()=>{
-    if(bridgeReady){clearInterval(bridgePingTimer);bridgePingTimer=null;return;}
-    if(!bridgeFrame||!bridgeFrame.contentWindow||bridgePingCount++>50){
-      if(bridgePingTimer){clearInterval(bridgePingTimer);bridgePingTimer=null;}
-      if(!bridgeReady)say('authStatus','No se pudo iniciar el puente con Google. Revisá la conexión e intentá recargar la aplicación.');
-      return;
-    }
-    bridgeFrame.contentWindow.postMessage({type:'ACTAS_BRIDGE_PING'},'*');
-  },600);
-}
-function setupBridge(){
-  bridgeFrame=document.createElement('iframe');
-  bridgeFrame.id='actasBridge';
-  bridgeFrame.title='Conexión segura con Google Drive';
-  bridgeFrame.setAttribute('aria-hidden','true');
-  // Mantener el marco dentro del viewport: algunos WebView móviles suspenden
-  // los iframes ubicados muy lejos de la pantalla.
-  bridgeFrame.style.cssText='position:fixed;width:1px;height:1px;left:0;top:0;opacity:0;pointer-events:none;border:0;';
-  bridgeFrame.src=BRIDGE_URL;
-  document.body.appendChild(bridgeFrame);
-  // Iniciar el sondeo inmediatamente: algunos WebView móviles no disparan
-  // onload de forma confiable para redirecciones de Google Apps Script.
-  startBridgeHandshake();
-}
-function isTrustedGoogleBridgeOrigin(origin){
-  return origin==='https://script.google.com' ||
-    /^https:\/\/([a-z0-9-]+\.)*googleusercontent\.com$/i.test(String(origin||''));
-}
 function bridgeCall(action,payload){
   return new Promise((resolve,reject)=>{
-    if(!bridgeReady||!bridgeWindow){reject(new Error('El servidor de Google todavía está iniciando. Esperá unos segundos y volvé a intentar.'));return;}
-    const id=(window.crypto&&crypto.randomUUID)?crypto.randomUUID():(Date.now().toString(36)+Math.random().toString(36).slice(2));
-    const timer=setTimeout(()=>{pending.delete(id);reject(new Error('El servidor no respondió a tiempo. Revisá la conexión e intentá nuevamente.'));},120000);
-    pending.set(id,{resolve,reject,timer});
-    bridgeWindow.postMessage({type:'ACTAS_BRIDGE_CALL',id:id,action:action,payload:Object.assign({},payload,{key:localStorage.getItem('actas_access_key')||''})},'*');
+    const callbackName='__c4ActasJsonp_'+Date.now().toString(36)+'_'+Math.random().toString(36).slice(2);
+    const script=document.createElement('script');
+    let finished=false;
+    const cleanup=()=>{
+      if(script.parentNode)script.parentNode.removeChild(script);
+      try{delete window[callbackName];}catch(_){window[callbackName]=undefined;}
+    };
+    const timer=setTimeout(()=>{
+      if(finished)return;
+      finished=true;cleanup();
+      reject(new Error('Google Drive no respondió a tiempo. Revisá la conexión e intentá nuevamente.'));
+    },180000);
+    window[callbackName]=(response)=>{
+      if(finished)return;
+      finished=true;clearTimeout(timer);cleanup();
+      if(response&&response.ok)resolve(response.value);
+      else reject(new Error(response&&response.error?response.error:'Error del servidor de Google Apps Script.'));
+    };
+    script.onerror=()=>{
+      if(finished)return;
+      finished=true;clearTimeout(timer);cleanup();
+      reject(new Error('No se pudo establecer conexión con Google Apps Script. Verificá que la implementación esté actualizada.'));
+    };
+    const body=Object.assign({},payload||{},{key:localStorage.getItem('actas_access_key')||''});
+    script.src=BRIDGE_URL+'?rpc=1&action='+encodeURIComponent(action)+
+      '&callback='+encodeURIComponent(callbackName)+
+      '&payload='+encodeURIComponent(JSON.stringify(body));
+    document.head.appendChild(script);
   });
 }
-window.addEventListener('message',event=>{
-  const data=event.data||{};
-  if(data.type==='ACTAS_BRIDGE_READY'){
-    // Apps Script puede responder desde un marco interno de Google luego de
-    // redirigir a googleusercontent.com. Se acepta únicamente un origen Google
-    // confiable y se conserva esa ventana para enviar las llamadas posteriores.
-    if(!bridgeFrame||!isTrustedGoogleBridgeOrigin(event.origin))return;
-    bridgeWindow=event.source;
-    bridgeReady=true;
-    if(bridgePingTimer){clearInterval(bridgePingTimer);bridgePingTimer=null;}
-    say('authStatus','Servidor disponible. Ingresá tu clave y presioná “Conectar con Google Drive”.');
-    return;
-  }
-  if(!bridgeReady||event.source!==bridgeWindow||!isTrustedGoogleBridgeOrigin(event.origin))return;
-  if(data.type!=='ACTAS_BRIDGE_RESULT'||!data.id)return;
-  const item=pending.get(data.id);if(!item)return;
-  clearTimeout(item.timer);pending.delete(data.id);
-  if(data.ok)item.resolve(data.value);else item.reject(new Error(data.value&&data.value.message?data.value.message:'Error del servidor de Google Apps Script.'));
-});
 // En todos los dispositivos se utiliza la planilla propia incorporada en el código.
 const mobileMode=true;
 $('accessKey').value=localStorage.getItem('actas_access_key')||'';
@@ -117,7 +89,6 @@ $('connect').onclick=async()=>{
   const key=$('accessKey').value.trim();
   if(key.length<20){say('authStatus','Ingresá la clave de acceso que configuraste en Apps Script.');return;}
   localStorage.setItem('actas_access_key',key);
-  if(!bridgeReady){say('authStatus','El servidor todavía está cargando. Esperá unos segundos y volvé a intentar.');return;}
   $('connect').disabled=true;say('authStatus','Verificando conexión con Google Drive…');
   try{
     const status=await bridgeCall('status',{});
@@ -385,5 +356,5 @@ async function run(){
   finally{setBusy(false);}
 }
 $('search').onclick=run;
-setupBridge();
+say('authStatus','Servidor listo. Ingresá tu clave y presioná “Conectar con Google Drive”.');
 </script></body></html>
