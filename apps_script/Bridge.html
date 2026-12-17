@@ -19,10 +19,6 @@
     return allowedOrigins.indexOf(origin) !== -1;
   }
 
-  function isHostWindow(source) {
-    return source === window.parent || source === window.top;
-  }
-
   function reply(targetWindow, targetOrigin, id, ok, value) {
     targetWindow.postMessage({
       type: 'ACTAS_BRIDGE_RESULT',
@@ -33,7 +29,10 @@
   }
 
   window.addEventListener('message', function (event) {
-    if (!isHostWindow(event.source) || !isAllowedOrigin(event.origin)) return;
+    // No comparar event.source con parent/top: Apps Script puede envolver
+    // el HTML en un marco intermedio al redirigir a googleusercontent.com.
+    // La validación del origen del mensaje sigue siendo obligatoria.
+    if (!isAllowedOrigin(event.origin)) return;
 
     var message = event.data || {};
     var caller = event.source;
