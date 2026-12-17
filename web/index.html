@@ -106,61 +106,88 @@ function parsePdfText(full,filename){
   const pages=full.pages||[],whole=pages.join('\n'),first=pages[0]||'',second=pages[1]||'',warnings=[];
   const fileMatch=String(filename||'').match(/(?:ACTA\s*)?(\d{4,})/i);
   const fileNo=fileMatch?fileMatch[1]:'';
+  const reportMatch=whole.match(/(?:INFORME\s*N[°º.]?|N[°º.]?\s*(?:DE\s*)?ACTA|ACTA\s*(?:N[°º.]?\s*)?)\s*[:\-]?\s*(\d{4,})/i);
+  const reportNo=reportMatch?literal(reportMatch[1]):'';
+  if(fileNo&&reportNo&&fileNo!==reportNo)warnings.push('Número distinto: nombre del archivo '+fileNo+'; informe dentro del PDF '+reportNo+'. Se utilizó el número del nombre del archivo.');
+  if(!fileNo&&!reportNo)warnings.push('No se pudo identificar el número de acta en el nombre del archivo ni dentro del PDF.');
 
-  // El número de acta se toma de la etiqueta INFORME/ACTA, nunca del campo N° de ubicación.
-  let m=whole.match(/(?:INFORME\s*N[°º.]?|N[°º.]?\s*(?:DE\s*)?ACTA|ACTA\s*(?:N[°º.]?\s*)?)\s*[:\-]?\s*(\d[\d./-]*)/i);
-  if(!m){
-    const lines=first.split('\n').map(clean).filter(Boolean);
-    for(const line of lines.slice(0,12)){
-      const candidate=line.match(/^(\d{4,8})(?:\s|$)/);
-      if(candidate){m=candidate;break;}
-    }
-  }
-  const reportNo=m?literal(m[1]):'';
-  if(fileNo&&reportNo&&fileNo!==reportNo)warnings.push('Número distinto: nombre del archivo '+fileNo+'; número de acta dentro del PDF '+reportNo+'.');
-  if(!reportNo)warnings.push('No se pudo identificar el número de acta dentro del documento.');
-
-  // La página fotográfica suele repetir CALLE con la descripción completa.
-  // En esa línea, todos los números/códigos forman parte de CALLE (por ejemplo EV-04-070 42).
-  let street='';
-  m=second.match(/CALLE\s*:\s*([^\n]+)/i);
-  if(m)street=clean(m[1]).replace(/\s+[xX]\s+\d+\s*$/,'').trim();
+  // La primera página separa CALLE y N°; para espacios verdes la segunda página
+  // aporta la ubicación completa y puede agregar el módulo/ejemplar al final.
+  const locationLine=first.split(/\r?\n/).find(line=>/Calle\s*:/i.test(line))||'';
+  let street='',number='',m=locationLine.match(/Calle\s*:\s*(.*?)(?=\s+N[°º.]?\s|$)/i);
+  if(m)street=clean(m[1]);
+  m=locationLine.match(/\bN[°º.]?\s*:?\s*(.*?)(?=\s+(?:Árbol\s+Seco|Arbol\s+Seco|Árbol\s+Semi|Arbol\s+Semi)|$)/i);
+  if(m)number=clean(m[1]).replace(/\s+[xX]$/,'').trim();
   if(!street){
-    m=first.match(/Calle\s*:\s*(.*?)(?=\s+N[°º.]?\s|$)/i);
-    if(m)street=clean(m[1]);
+    m=first.match(/Calle\s*:\s*([\s\S]*?)\s+N[°º.]?\s*:?\s*([^\r\n]*)(?:\r?\n|$)/i);
+    if(m){street=clean(m[1]);number=clean(m[2]);}
+  }
+  number=clean(number).replace(/\s*(?:Árbol|Arbol)\s+(?:Seco|Semi).*$/i,'').trim();
+
+  const reportStreetMatch=second.match(/CALLE\s*:\s*([^\r\n]+)/i);
+  const reportStreet=reportStreetMatch?clean(reportStreetMatch[1]):'';
+  const greenHint=/(?:BAJO\s+AUTOPISTA|BA\s+BAJO\s+AU|ESPACIO\s+VERDE|PLAZA|PARQUE|PASEO|RESERVA|POLIDEPORTIVO)/i;
+  const greenByNumber=/^(?:EJEMPLAR|EJ\.?\s*\d|[A-Z]\s*[- ]\s*\d+)$/i.test(number);
+  const isGreen=greenHint.test(street)||greenHint.test(reportStreet)||greenByNumber||/\bM[ÓO]DULO\s+[A-Z0-9-]+/i.test(street);
+  let reference='';
+  if(isGreen){
+    let location=reportStreet||street,moduleLetter='',specimen='';
+    // Formato del informe fotográfico: \"MODULO Q-4\" o \"X - 34\".
+    m=location.match(/\s+M[ÓO]DULO\s+([A-Z0-9]+)\s*[-–]\s*(?:EJ\.?\s*)?(\d+)\s*$/i);
+    if(m){moduleLetter=m[1];specimen=m[2];location=clean(location.slice(0,m.index));}
+    if(!moduleLetter){
+      m=location.match(/\s+([A-Z])\s*[-–]\s*(\d+)\s*$/i);
+      if(m){moduleLetter=m[1];specimen=m[2];location=clean(location.slice(0,m.index));}
+    }
+    if(!moduleLetter){
+      m=location.match(/\s+M[ÓO]DULO\s+([A-Z0-9-]+)\s*$/i);
+      if(m){moduleLetter=m[1];location=clean(location.slice(0,m.index));}
+    }
+    if(!specimen){
+      m=number.match(/^(?:EJEMPLAR|EJ\.?\s*)(\d+)$/i);
+      if(m)specimen=m[1];
+    }
+    if(!moduleLetter){
+      m=number.match(/^([A-Z])\s*[- ]\s*(\d+)$/i);
+      if(m){moduleLetter=m[1];specimen=m[2];}
+    }
+    street=clean(location).replace(/\s*-\s*(?=[A-ZÁÉÍÓÚÜÑ])/g,' - ');
+    if(moduleLetter&&specimen)reference='Módulo '+moduleLetter.toUpperCase()+' – Ejemplar '+specimen;
+    else if(moduleLetter)reference='Módulo '+moduleLetter.toUpperCase();
+    else if(number)reference=number;
+    number='';
+  }else{
+    // Solo un número puro es altura domiciliaria; códigos como FTE, LD o 3+ son referencia.
+    if(/^\d+[A-Za-z]?$/.test(number))reference='';
+    else {reference=number.toUpperCase();number='';}
   }
 
-  // N° en la primera página puede ser dirección o identificador de módulo/ejemplar.
-  // X-41, por ejemplo, es MÓDULO X – EJEMPLAR 41, no altura domiciliaria.
-  let number='',reference='';
-  const locationLine=(first.split('\n').find(line=>/Calle\s*:/i.test(line))||'');
-  m=locationLine.match(/\bN[°º.]?\s*[:\-]?\s*(.*?)(?=\s+(?:Árbol\s+Seco|Arbol\s+Seco|Árbol\s+Semi|Arbol\s+Semi)|$)/i);
-  let nValue=m?clean(m[1]):'';
-  nValue=nValue.replace(/\s+[xX]$/,'').trim();
-  if(nValue && !/^(?:X|—|-)?$/i.test(nValue)){
-    // Solo un número puro es altura domiciliaria. Los códigos de módulo/ejemplar
-    // se conservan tal como aparecen en el campo N° para volcarlos a REFERENCIA.
-    if(/^\d+[A-Za-z]?$/.test(nValue))number=nValue;
-    else reference=nValue.toUpperCase();
-  }
-
-  // ESPECIE BOTÁNICA: el valor puede estar en un fragmento PDF separado del rótulo.
+  // ESPECIE BOTÁNICA: puede estar en la misma línea del rótulo o en la siguiente.
   let species='';
-  m=first.match(/Especie\s+bot[aá]nica\s*:?\s*(.*?)(?=\s+(?:Altura\s+aprox|DAP\s*\(|Aviso\s*:)|$)/i);
-  if(m)species=clean(m[1]);
-
-  // ALTURA del árbol y DAP: admitir que el PDF no incluya dos puntos después del rótulo.
+  const lines=first.split(/\r?\n/).map(x=>x.trim());
+  const speciesIndex=lines.findIndex(x=>/Especie\s+bot[aá]nica\s*:/i.test(x));
+  if(speciesIndex>=0){
+    const initial=lines[speciesIndex].replace(/^.*?Especie\s+bot[aá]nica\s*:\s*/i,'').trim();
+    const parts=[];if(initial)parts.push(initial);
+    for(let i=speciesIndex+1;i<lines.length;i++){
+      const line=lines[i];if(!line)continue;
+      if(/^(?:Altura\s+aprox\.|DAP\s*\(|Calle\s*:|N[°º]\s*:|Aviso\s*:|Fecha\s+de|Estado\s*:|Intervenci[oó]n\s*:|Observaci[oó]n(?:es)?\s*:|Recomendaci[oó]n\s*:|Tipo\s*:)/i.test(line))break;
+      if(/^[A-ZÁÉÍÓÚÜÑ][^:]{1,35}:\s*/.test(line))break;
+      parts.push(line);if(parts.length>=3)break;
+    }
+    species=clean(parts.join(' '));
+  }
   let height='',dap='';
-  m=first.match(/Altura\s+aprox\.?\s*\(m\)\s*:?\s*([\d.,]+)/i);
-  if(!m)m=whole.match(/Altura\s*\(m\)\s*:?\s*([\d.,]+)/i);
+  m=whole.match(/Altura\s+aprox\.?\s*\(m\)\s*:?\s*([\d.,]+)/i);
   if(m)height=clean(m[1]);
-  m=first.match(/DAP\s*\(cm\)\s*:?\s*([\d.,]+)/i);
-  if(!m)m=whole.match(/DAP\s*\(cm\)\s*:?\s*([\d.,]+)/i);
+  m=whole.match(/DAP\s*\(cm\)\s*:?\s*([\d.,]+)/i);
   if(m)dap=clean(m[1]);
 
   let notice='';m=whole.match(/Aviso\s*:\s*([^\n]*)/i);if(m)notice=clean(m[1]);
-  [['calle',street],['referencia',reference],['especie botánica',species],['altura del árbol',height],['DAP',dap]].forEach(pair=>{if(!pair[1])warnings.push('No se pudo extraer el campo '+pair[0]+'.');});
-  return {acta:reportNo,file_number:fileNo,report_number:reportNo,calle:street,altura_domicilio:number,referencia:reference,especie:species,altura_arbol:height,dap:dap,aviso:notice,filename:filename,warnings:warnings};
+  [['calle',street],['especie botánica',species],['altura del árbol',height],['DAP',dap]].forEach(pair=>{if(!pair[1])warnings.push('No se pudo extraer el campo '+pair[0]+'.');});
+  if(!isGreen&&!number)warnings.push('No se pudo extraer la chapa domiciliaria.');
+  if(isGreen&&!reference)warnings.push('No se pudo extraer la referencia del espacio verde/ejemplar.');
+  return {acta:fileNo||reportNo,file_number:fileNo,report_number:reportNo,calle:street,altura_domicilio:isGreen?'':number,referencia:reference,especie:species,altura_arbol:height,dap:dap,aviso:notice,filename:filename,warnings:warnings};
 }
 async function extractPdf(bytes,filename){
   const pdf=await pdfjsLib.getDocument({data:bytes.slice()}).promise,pages=[];
