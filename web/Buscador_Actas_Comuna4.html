@@ -157,30 +157,16 @@ async function makeExcel(records){
 async function makeMergedPdf(files){
   const merged=await PDFLib.PDFDocument.create();
   for(const item of files){
-    let pdf;
+    let sourcePdf;
     try{
-      pdf=await pdfjsLib.getDocument({data:item.bytes.slice()}).promise;
+      // Copia las páginas originales sin rasterizarlas: conserva texto, vectores,
+      // nitidez y dimensiones de cada página.
+      sourcePdf=await PDFLib.PDFDocument.load(item.bytes);
+      const pages=await merged.copyPages(sourcePdf,sourcePdf.getPageIndices());
+      pages.forEach(page=>merged.addPage(page));
     }catch(e){
-      throw new Error('No se pudo abrir para consolidar el archivo "'+item.name+'". Detalle: '+(e&&e.message?e.message:String(e)));
+      throw new Error('No se pudo incorporar el PDF original "'+item.name+'". Puede estar dañado, protegido o usar una característica no compatible. Detalle: '+(e&&e.message?e.message:String(e)));
     }
-    for(let pageNo=1;pageNo<=pdf.numPages;pageNo++){
-      const page=await pdf.getPage(pageNo);
-      const scale=1.5,viewport=page.getViewport({scale:scale});
-      const canvas=document.createElement('canvas');
-      canvas.width=Math.ceil(viewport.width);
-      canvas.height=Math.ceil(viewport.height);
-      const ctx=canvas.getContext('2d',{alpha:false});
-      await page.render({canvasContext:ctx,viewport:viewport, background:'rgb(255,255,255)'}).promise;
-      const dataUrl=canvas.toDataURL('image/png');
-      const base64=dataUrl.split(',')[1];
-      const binary=atob(base64),pngBytes=new Uint8Array(binary.length);
-      for(let i=0;i<binary.length;i++)pngBytes[i]=binary.charCodeAt(i);
-      const image=await merged.embedPng(pngBytes);
-      const outPage=merged.addPage([viewport.width/scale,viewport.height/scale]);
-      outPage.drawImage(image,{x:0,y:0,width:viewport.width/scale,height:viewport.height/scale});
-      canvas.width=0;canvas.height=0;
-    }
-    pageCleanup_(pdf);
   }
   return new Blob([await merged.save()],{type:'application/pdf'});
 }
