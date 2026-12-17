@@ -226,12 +226,10 @@ async function makeExcel(records){
   // todas las celdas usadas desde la fila 3 antes de cargar los resultados.
   // No depender de spliceRows: algunas versiones de la plantilla conservan
   // valores de muestra aunque se eliminen las filas.
-  const lastExistingRow=ws.rowCount;
-  const lastExistingColumn=Math.max(7,ws.columnCount||7);
-  for(let r=firstDataRow;r<=lastExistingRow;r++){
-    const row=ws.getRow(r);
-    for(let c=1;c<=lastExistingColumn;c++)row.getCell(c).value=null;
-  }
+  // Eliminar por completo todas las filas de datos de la plantilla,
+  // incluidas las filas de ejemplo, antes de escribir el resultado actual.
+  const rowsToRemove=Math.max(0,ws.rowCount-firstDataRow+1);
+  if(rowsToRemove)ws.spliceRows(firstDataRow,rowsToRemove);
   records.forEach((item,i)=>{
     const row=ws.getRow(firstDataRow+i);
     const values=[item.acta,item.calle,item.altura_domicilio,item.referencia,item.especie,item.altura_arbol,item.dap];
