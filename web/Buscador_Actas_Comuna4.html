@@ -153,10 +153,21 @@ function parsePdfText(full,filename){
     if(r)reference='MÓDULO '+r[1].toUpperCase()+' – EJEMPLAR '+r[2];
   }
 
-  // ESPECIE BOTÁNICA: el valor puede estar en un fragmento PDF separado del rótulo.
+  // ESPECIE BOTÁNICA: puede estar en la misma línea del rótulo o en la siguiente.
   let species='';
-  m=first.match(/Especie\s+bot[aá]nica\s*:?\s*(.*?)(?=\s+(?:Altura\s+aprox|DAP\s*\(|Aviso\s*:)|$)/i);
-  if(m)species=clean(m[1]);
+  const lines=first.split(/\r?\n/).map(x=>x.trim());
+  const speciesIndex=lines.findIndex(x=>/Especie\s+bot[aá]nica\s*:/i.test(x));
+  if(speciesIndex>=0){
+    const initial=lines[speciesIndex].replace(/^.*?Especie\s+bot[aá]nica\s*:\s*/i,'').trim();
+    const parts=[];if(initial)parts.push(initial);
+    for(let i=speciesIndex+1;i<lines.length;i++){
+      const line=lines[i];if(!line)continue;
+      if(/^(?:Altura\s+aprox\.|DAP\s*\(|Calle\s*:|N[°º]\s*:|Aviso\s*:|Fecha\s+de|Estado\s*:|Intervenci[oó]n\s*:|Observaci[oó]n(?:es)?\s*:|Recomendaci[oó]n\s*:|Tipo\s*:)/i.test(line))break;
+      if(/^[A-ZÁÉÍÓÚÜÑ][^:]{1,35}:\s*/.test(line))break;
+      parts.push(line);if(parts.length>=3)break;
+    }
+    species=clean(parts.join(' '));
+  }
 
   // ALTURA del árbol y DAP: admitir que el PDF no incluya dos puntos después del rótulo.
   let height='',dap='';
